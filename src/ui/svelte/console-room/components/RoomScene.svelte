@@ -335,12 +335,29 @@
   let disc = $state<{ disc: Disc; x: number; y: number; overConsole: boolean } | null>(null);
   let consoleEl: HTMLDivElement | undefined = $state();
 
+  /** the shelf disc whose on-screen box holds the point (only discs that are in view) */
+  function discAt(x: number, y: number): Disc | undefined {
+    if (zoomed || sorterDrawer) return undefined;
+    for (const el of document.querySelectorAll<HTMLElement>("[data-disc-id]")) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.width > window.innerWidth / 3) continue;
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+        return shelfDiscs.find((d) => d.id === el.dataset.discId);
+      }
+    }
+    return undefined;
+  }
+
+  /** where the disc was picked up: let go there, it is a click and the disc just goes in */
+  let grabbedAt = { x: 0, y: 0 };
+
   function grabDisc(e: PointerEvent, item: Disc) {
     if (e.button !== 0 || zoomed) return;
     e.stopPropagation();
     e.preventDefault();
     pressAt = null;
     looking = null;
+    grabbedAt = { x: e.clientX, y: e.clientY };
     disc = { disc: item, x: e.clientX, y: e.clientY, overConsole: false };
     // turn to face the console, so the disc can be carried to it
     returnToStart();
@@ -377,7 +394,8 @@
     if (!disc) return;
     const dropped = disc;
     disc = null;
-    if (dropped.overConsole) onPlayDisc(dropped.disc);
+    const clicked = Math.hypot(dropped.x - grabbedAt.x, dropped.y - grabbedAt.y) < DRAG_THRESHOLD;
+    if (dropped.overConsole || clicked) onPlayDisc(dropped.disc);
   }
 
   /** TV center in the stage, from its 3D position (camera at z 900, perspective 960) */
@@ -401,11 +419,9 @@
   const ROOM_DEPTH = FRONT_Z - BACK_Z;
   const STAND_TOP = 210;
   const STAND_FRONT_Z = BACK_Z + 300;
-  const CONSOLE_W = 170;
+  const CONSOLE_X = 590;
+  const CONSOLE_W = 250;
   const CONSOLE_H = 380;
-  const CONSOLE_D = 110;
-  /** the side is only as tall as the outer edge of the wings, below where they curve in */
-  const CONSOLE_SIDE_H = 255;
 
   const DISC_COLORS = [
     "#e5484d",
@@ -487,7 +503,14 @@
   onwheel={onWheel}
   onpointerdown={(e) => {
     pressAt = e.button === 0 && e.isTrusted ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
-    if (e.button === 0) looking = { x: e.clientX, y: e.clientY, moved: false };
+    if (e.button !== 0) return;
+    // the 3D hit test can miss the discs on some PCs: look for one under the pointer by its box
+    const hit = discAt(e.clientX, e.clientY);
+    if (hit) {
+      grabDisc(e, hit);
+      return;
+    }
+    looking = { x: e.clientX, y: e.clientY, moved: false };
   }}
   onclick={(e) => {
     // only a real, quick, still click: not a drag, a double click or a synthetic click
@@ -563,6 +586,7 @@
                     role="button"
                     tabindex="-1"
                     aria-label={item.title}
+                    data-disc-id={item.id}
                     onpointerdown={(e) => grabDisc(e, item)}
                     oncontextmenu={(e) => {
                       e.stopPropagation();
@@ -659,17 +683,13 @@
         <div class="console-reflection"></div>
       </div>
       <div
-        class="plane console-side"
-        style:transform={place(640 - CONSOLE_W / 2 + 4, STAND_TOP - CONSOLE_SIDE_H / 2 - 4, STAND_FRONT_Z - 60 - CONSOLE_D / 2, "rotateY(90deg)")}
-      ></div>
-      <div
         class="plane console"
         class:console-target={!!disc}
         class:console-over={disc?.overConsole}
         bind:this={consoleEl}
-        style:transform={place(640, STAND_TOP - CONSOLE_H / 2, STAND_FRONT_Z - 60)}
+        style:transform={place(CONSOLE_X, STAND_TOP - CONSOLE_H / 2, STAND_FRONT_Z - 60)}
       >
-        <svg viewBox="0 0 180 400" width={CONSOLE_W} height={CONSOLE_H} aria-hidden="true">
+        <svg viewBox="0 0 180 400" width={CONSOLE_W} height={CONSOLE_H} preserveAspectRatio="none" aria-hidden="true">
           <defs>
             <linearGradient id="cr-shell" x1="0" y1="0" x2="1" y2="0">
               <stop offset="0" stop-color="#dfe3ea" />
@@ -1067,10 +1087,6 @@
   .stand-side,
   .stand-top,
   .stand-glow,
-  .console-side {
-    transform-origin: 0 0;
-  }
-
   .stand-side {
     width: 300px;
     background: linear-gradient(90deg, #3d2819 0%, #4f3522 100%);
@@ -1098,9 +1114,9 @@
   /* the console's light on the table top */
   .console-reflection {
     position: absolute;
-    left: calc(50% + 640px - 110px);
+    left: calc(50% + 590px - 150px);
     bottom: 40px;
-    width: 220px;
+    width: 300px;
     height: 120px;
     border-radius: 50%;
     background: radial-gradient(closest-side, rgb(255 255 255 / 0.22), rgb(120 170 255 / 0.12) 50%, transparent);
@@ -1149,21 +1165,6 @@
 
   .console-slot {
     fill: #000;
-  }
-
-  .console-side {
-    width: 110px;
-    height: 255px;
-    border-radius: 10px 10px 8px 8px;
-    background:
-      radial-gradient(circle, rgb(0 0 0 / 0.22) 1.2px, transparent 1.6px) 0 0 / 9px 9px no-repeat,
-      linear-gradient(90deg, #b9bfc9 0%, #d8dce3 60%, #c9ced6 100%);
-    background-size:
-      60px 120px,
-      100% 100%;
-    background-position:
-      50% 12%,
-      0 0;
   }
 
   .panel-title {
