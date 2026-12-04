@@ -338,7 +338,7 @@
   /** the shelf disc whose on-screen box holds the point (only discs that are in view) */
   function discAt(x: number, y: number): Disc | undefined {
     if (zoomed || sorterDrawer) return undefined;
-    for (const el of document.querySelectorAll<HTMLElement>("[data-disc-id]")) {
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-disc-id]"))) {
       const rect = el.getBoundingClientRect();
       if (rect.width <= 0 || rect.width > window.innerWidth / 3) continue;
       if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
