@@ -367,6 +367,10 @@ slu_commands_declaration! {
         @webview()
         @fallible()
         set_self_position(rect: Rect),
+    AcceptFileDrops =
+        @webview()
+        @fallible()
+        accept_file_drops(),
     SetSelfZOrder =
         @webview()
         @fallible()

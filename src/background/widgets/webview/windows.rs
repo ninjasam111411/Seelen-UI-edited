@@ -1,10 +1,22 @@
 use seelen_core::{Rect, system_state::AppBarEdge};
 use windows::Win32::{
-    Foundation::{HWND, RECT},
+    Foundation::{HWND, LPARAM, POINT, POINTL, RECT},
     Graphics::Gdi::{
         RDW_ALLCHILDREN, RDW_ERASE, RDW_FRAME, RDW_INVALIDATE, RDW_UPDATENOW, RedrawWindow,
+        ScreenToClient,
     },
-    UI::WindowsAndMessaging::SWP_ASYNCWINDOWPOS,
+    System::{
+        Com::{DVASPECT_CONTENT, FORMATETC, IDataObject, TYMED_HGLOBAL},
+        Ole::{
+            CF_HDROP, DROPEFFECT, DROPEFFECT_COPY, DROPEFFECT_NONE, IDropTarget, IDropTarget_Impl,
+            RegisterDragDrop, ReleaseStgMedium, RevokeDragDrop,
+        },
+        SystemServices::MODIFIERKEYS_FLAGS,
+    },
+    UI::{
+        Shell::{DragQueryFileW, HDROP},
+        WindowsAndMessaging::{EnumChildWindows, SWP_ASYNCWINDOWPOS},
+    },
 };
 
 use crate::{
@@ -154,5 +166,180 @@ fn to_win32_rect(rect: &Rect) -> RECT {
         top: rect.top,
         right: rect.right,
         bottom: rect.bottom,
+    }
+}
+
+// ─── File drops ─────────────────────────────────────────────────────────────────
+// wry only takes file drops on the WebView2 windows that exist when the webview is created, and
+// widgets are created hidden, before WebView2 makes them: files dragged from Explorer got the
+// "not allowed" cursor. This registers a drop target on the widget's windows as they are now,
+// and sends what happens to the widget as `edited://file-drop` events.
+
+/// event sent to the widget: `{ kind: "over" | "drop" | "leave", paths, x, y }` (x, y in
+/// physical pixels from the window's top left)
+pub const FILE_DROP_EVENT: &str = "edited://file-drop";
+
+pub fn accept_file_drops(webview: &tauri::WebviewWindow) -> Result<()> {
+    // HWND is not Send: its address goes to the UI thread
+    let address = hwnd(webview)?.0 as isize;
+    let webview = webview.clone();
+    let run_on = webview.clone();
+    run_on.run_on_main_thread(move || {
+        let main = HWND(address as _);
+        let mut windows = vec![main];
+        windows.extend(child_windows(main));
+        for window in windows {
+            let target: IDropTarget = FileDropTarget {
+                webview: webview.clone(),
+                main,
+                valid: std::cell::Cell::new(false),
+            }
+            .into();
+            // SAFETY: the windows belong to this (the UI) thread, where OLE is already initialized
+            unsafe {
+                let _ = RevokeDragDrop(window);
+                if let Err(err) = RegisterDragDrop(window, &target) {
+                    log::debug!("File drop target not registered on {window:?}: {err}");
+                }
+            }
+        }
+    })?;
+    Ok(())
+}
+
+fn child_windows(parent: HWND) -> Vec<HWND> {
+    unsafe extern "system" fn collect(hwnd: HWND, lparam: LPARAM) -> windows_core::BOOL {
+        // SAFETY: lparam is the Vec passed below, alive for the whole enumeration
+        let list = unsafe { &mut *(lparam.0 as *mut Vec<HWND>) };
+        list.push(hwnd);
+        true.into()
+    }
+    let mut list: Vec<HWND> = Vec::new();
+    // SAFETY: the callback only pushes into `list`, which outlives the call
+    unsafe {
+        let _ = EnumChildWindows(
+            Some(parent),
+            Some(collect),
+            LPARAM(&mut list as *mut Vec<HWND> as isize),
+        );
+    }
+    list
+}
+
+#[windows_core::implement(IDropTarget)]
+struct FileDropTarget {
+    webview: tauri::WebviewWindow,
+    /// positions are sent relative to the widget's top level window
+    main: HWND,
+    /// the dragged thing has files
+    valid: std::cell::Cell<bool>,
+}
+
+impl FileDropTarget {
+    fn emit(&self, kind: &str, paths: Vec<std::path::PathBuf>, pt: &POINTL) {
+        let mut point = POINT { x: pt.x, y: pt.y };
+        // SAFETY: plain conversion of a point to the window's client area
+        let _ = unsafe { ScreenToClient(self.main, &mut point) };
+        let payload = serde_json::json!({
+            "kind": kind,
+            "paths": paths,
+            "x": point.x,
+            "y": point.y,
+        });
+        use tauri::Emitter;
+        self.webview
+            .emit_to(
+                tauri::EventTarget::webview_window(self.webview.label()),
+                FILE_DROP_EVENT,
+                payload,
+            )
+            .log_error();
+    }
+}
+
+/// the files in a drag, if it has any
+fn dropped_files(data: windows_core::Ref<'_, IDataObject>) -> Option<Vec<std::path::PathBuf>> {
+    use std::os::windows::ffi::OsStringExt;
+    let data = data.as_ref()?;
+    let format = FORMATETC {
+        cfFormat: CF_HDROP.0,
+        ptd: std::ptr::null_mut(),
+        dwAspect: DVASPECT_CONTENT.0,
+        lindex: -1,
+        tymed: TYMED_HGLOBAL.0 as u32,
+    };
+    // SAFETY: standard CF_HDROP read; the medium is released after the names are copied
+    unsafe {
+        let mut medium = data.GetData(&format).ok()?;
+        let hdrop = HDROP(medium.u.hGlobal.0 as _);
+        let count = DragQueryFileW(hdrop, u32::MAX, None);
+        let mut paths = Vec::with_capacity(count as usize);
+        for i in 0..count {
+            let len = DragQueryFileW(hdrop, i, None) as usize;
+            let mut buf = vec![0u16; len + 1];
+            DragQueryFileW(hdrop, i, Some(&mut buf));
+            paths.push(std::ffi::OsString::from_wide(&buf[..len]).into());
+        }
+        ReleaseStgMedium(&mut medium);
+        Some(paths)
+    }
+}
+
+#[allow(non_snake_case)]
+impl IDropTarget_Impl for FileDropTarget_Impl {
+    fn DragEnter(
+        &self,
+        data: windows_core::Ref<'_, IDataObject>,
+        _keys: MODIFIERKEYS_FLAGS,
+        pt: &POINTL,
+        effect: *mut DROPEFFECT,
+    ) -> windows_core::Result<()> {
+        let files = dropped_files(data);
+        self.valid.set(files.is_some());
+        // SAFETY: OLE passes a valid pointer for the effect
+        unsafe { *effect = if files.is_some() { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
+        if let Some(files) = files {
+            self.emit("over", files, pt);
+        }
+        Ok(())
+    }
+
+    fn DragOver(
+        &self,
+        _keys: MODIFIERKEYS_FLAGS,
+        pt: &POINTL,
+        effect: *mut DROPEFFECT,
+    ) -> windows_core::Result<()> {
+        let valid = self.valid.get();
+        // SAFETY: OLE passes a valid pointer for the effect
+        unsafe { *effect = if valid { DROPEFFECT_COPY } else { DROPEFFECT_NONE } };
+        if valid {
+            self.emit("over", Vec::new(), pt);
+        }
+        Ok(())
+    }
+
+    fn DragLeave(&self) -> windows_core::Result<()> {
+        if self.valid.replace(false) {
+            self.emit("leave", Vec::new(), &POINTL::default());
+        }
+        Ok(())
+    }
+
+    fn Drop(
+        &self,
+        data: windows_core::Ref<'_, IDataObject>,
+        _keys: MODIFIERKEYS_FLAGS,
+        pt: &POINTL,
+        effect: *mut DROPEFFECT,
+    ) -> windows_core::Result<()> {
+        self.valid.set(false);
+        let files = dropped_files(data).unwrap_or_default();
+        // SAFETY: OLE passes a valid pointer for the effect
+        unsafe { *effect = if files.is_empty() { DROPEFFECT_NONE } else { DROPEFFECT_COPY } };
+        if !files.is_empty() {
+            self.emit("drop", files, pt);
+        }
+        Ok(())
     }
 }

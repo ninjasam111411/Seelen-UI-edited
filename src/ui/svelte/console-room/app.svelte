@@ -300,7 +300,7 @@
       onBurnPath={(path) => home.burnPath(path)}
       onDiscMenu={openGameMenu}
       onBackground={toggleWindows}
-      onPlayDisc={(disc) => home.play(disc, true)}
+      onPlayDisc={(disc) => home.play(disc)}
     />
   {:else}
   <!-- background art of the selected game -->

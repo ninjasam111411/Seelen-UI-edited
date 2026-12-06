@@ -259,6 +259,11 @@ impl crate::tauri_handlers::Handlers {
         webview::set_position(&webview, &rect)
     }
 
+    /// Files dragged from Explorer can be dropped on the widget (sent as `edited://file-drop`).
+    pub fn accept_file_drops(webview: tauri::WebviewWindow) -> Result<()> {
+        webview::accept_file_drops(&webview)
+    }
+
     pub fn set_self_z_order(webview: tauri::WebviewWindow, z_order: ZOrder) -> Result<()> {
         webview::native_window(&webview)?.set_z_order(z_order)
     }

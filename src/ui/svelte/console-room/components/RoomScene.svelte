@@ -8,6 +8,7 @@
   import { onMount } from "svelte";
   import { invoke, SeelenCommand } from "@seelen-ui/lib";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { getCurrentWebviewWindow } from "@tauri-apps/api/webviewWindow";
   import FileIcon from "libs/ui/svelte/components/Icon/FileIcon.svelte";
   import { DRAWERS, type Disc, type DrawerId, home } from "../state.svelte.ts";
   import { sounds } from "../sounds.ts";
@@ -237,9 +238,32 @@
     } catch (e) {
       console.error(e);
     }
+    // the app's own drop target (the built-in one misses widgets made while hidden)
+    let stopOwn: (() => void) | undefined;
+    getCurrentWebviewWindow()
+      .listen<{ kind: "over" | "drop" | "leave"; paths: string[]; x: number; y: number }>(
+        "edited://file-drop",
+        ({ payload }) => {
+          const ratio = window.devicePixelRatio || 1;
+          const hit = onMaker(payload.x / ratio, payload.y / ratio);
+          if (payload.kind === "over") overMaker = hit;
+          else if (payload.kind === "leave") overMaker = false;
+          else {
+            overMaker = false;
+            if (hit) payload.paths.forEach((path) => onBurnPath(path));
+          }
+        },
+      )
+      .then((unlisten) => (disposed ? unlisten() : (stopOwn = unlisten)))
+      .catch(console.error);
+    // the webview makes its windows after it is shown: register the drop target a few times
+    const register = () => invoke(SeelenCommand.AcceptFileDrops).catch(console.error);
+    const timers = [300, 2000, 6000].map((ms) => setTimeout(register, ms));
     return () => {
       disposed = true;
       stop?.();
+      stopOwn?.();
+      timers.forEach(clearTimeout);
     };
   });
 
@@ -395,8 +419,64 @@
     const dropped = disc;
     disc = null;
     const clicked = Math.hypot(dropped.x - grabbedAt.x, dropped.y - grabbedAt.y) < DRAG_THRESHOLD;
-    if (dropped.overConsole || clicked) onPlayDisc(dropped.disc);
+    if (dropped.overConsole || clicked) insertDisc(dropped.disc, dropped.x, dropped.y);
   }
+
+  // ─── putting a disc in: it flies to the slot, slides in with a thunk, the console lights up ──
+  let inserting = $state<{ disc: Disc; x: number; y: number } | null>(null);
+  let insertEl: HTMLDivElement | undefined = $state();
+  /** the console just took a disc: flash of light and a little jolt of the room */
+  let thunk = $state(false);
+
+  function insertDisc(item: Disc, x: number, y: number) {
+    if (inserting) return;
+    inserting = { disc: item, x, y };
+  }
+
+  $effect(() => {
+    const el = insertEl;
+    const ins = inserting;
+    if (!el || !ins) return;
+    let animation: Animation | undefined;
+    let contact: ReturnType<typeof setTimeout> | undefined;
+    // the camera may still be turning to the console: aim once it stopped
+    const start = setTimeout(
+      () => {
+        const rect = consoleEl?.getBoundingClientRect();
+        const tx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+        // the slot is near the top of the console
+        const ty = rect ? rect.top + rect.height * 0.24 : window.innerHeight / 2;
+        const dx = tx - ins.x;
+        const dy = ty - ins.y;
+        const at = (x: number, y: number, sx: number, sy: number, turn: number) =>
+          `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${sx}, ${sy}) rotate(${turn}deg)`;
+        animation = el.animate(
+          [
+            { transform: at(0, 0, 1, 1, 0), opacity: 1, offset: 0 },
+            { transform: at(dx, dy - 50, 0.5, 0.5, 300), opacity: 1, offset: 0.55 },
+            // lines up with the slot, edge on
+            { transform: at(dx, dy - 14, 0.42, 0.08, 360), opacity: 1, offset: 0.8 },
+            // and slides in
+            { transform: at(dx, dy + 6, 0.3, 0.04, 360), opacity: 0, offset: 1 },
+          ],
+          { duration: 820, easing: "cubic-bezier(0.3, 0.7, 0.4, 1)", fill: "forwards" },
+        );
+        contact = setTimeout(() => sounds.insert(), 600);
+        animation.onfinish = () => {
+          thunk = true;
+          setTimeout(() => (thunk = false), 700);
+          inserting = null;
+          onPlayDisc(ins.disc);
+        };
+      },
+      returning ? 560 : 0,
+    );
+    return () => {
+      clearTimeout(start);
+      clearTimeout(contact);
+      animation?.cancel();
+    };
+  });
 
   /** TV center in the stage, from its 3D position (camera at z 900, perspective 960) */
   const TV_SCREEN_Y = -59;
@@ -499,6 +579,7 @@
 <div
   class="room-wallpaper"
   class:room-looking={!!looking?.moved}
+  class:room-thunk={thunk}
   bind:this={container}
   onwheel={onWheel}
   onpointerdown={(e) => {
@@ -684,7 +765,8 @@
       </div>
       <div
         class="plane console"
-        class:console-target={!!disc}
+        class:console-thunk={thunk}
+        class:console-target={!!disc || !!inserting}
         class:console-over={disc?.overConsole}
         bind:this={consoleEl}
         style:transform={place(CONSOLE_X, STAND_TOP - CONSOLE_H / 2, STAND_FRONT_Z - 60)}
@@ -795,6 +877,18 @@
     </div>
   {/if}
 
+  <!-- the disc going into the console -->
+  {#if inserting}
+    <div class="inserting-disc" bind:this={insertEl} style:left={inserting.x + "px"} style:top={inserting.y + "px"}>
+      <DiscFace
+        cover={inserting.disc.cover}
+        iconPath={inserting.disc.iconPath}
+        iconUmid={inserting.disc.iconUmid}
+        spinning
+      />
+    </div>
+  {/if}
+
   <!-- the disc being carried to the console -->
   {#if disc}
     <div class="carried-disc" class:carried-over={disc.overConsole} style:left={disc.x + "px"} style:top={disc.y + "px"}>
@@ -857,6 +951,57 @@
     transform: translate(-50%, -50%);
     pointer-events: none;
     transition: transform 0.15s ease;
+  }
+
+  .inserting-disc {
+    position: fixed;
+    z-index: 21;
+    width: 130px;
+    height: 130px;
+    pointer-events: none;
+    transform: translate(-50%, -50%);
+    filter: drop-shadow(0 10px 18px rgb(0 0 0 / 0.5));
+  }
+
+  .inserting-disc :global(.cr-disc-face) {
+    width: 100%;
+    height: 100%;
+  }
+
+  /* the room gives a little jolt when the disc clicks in */
+  .room-thunk {
+    animation: room-thunk 0.32s ease-out;
+  }
+
+  @keyframes room-thunk {
+    20% {
+      transform: translate(0, 3px);
+    }
+    45% {
+      transform: translate(0, -2px);
+    }
+    70% {
+      transform: translate(0, 1px);
+    }
+  }
+
+  .console-thunk .console-lights {
+    animation: console-flash 0.7s ease-out;
+  }
+
+  .console-thunk {
+    filter: drop-shadow(0 18px 24px rgb(0 0 0 / 0.55)) drop-shadow(0 0 30px rgb(110 170 255 / 0.9));
+  }
+
+  @keyframes console-flash {
+    0% {
+      opacity: 1;
+      filter: brightness(2.5);
+    }
+    100% {
+      opacity: 0.8;
+      filter: brightness(1);
+    }
   }
 
   .carried-disc :global(.cr-disc-face) {
