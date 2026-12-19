@@ -1185,3 +1185,193 @@ body {
     transform: translateX(120%);
   }
 }
+
+// ─── New UI look: cinematic home screen ─────────────────────────────────────────
+// The selected game's art fills the screen like a movie poster, the menu sits on frosted glass,
+// and everything matches the warm, dark room the TV hangs in.
+
+// portrait covers: shown sharp on the right like a poster, fading into the dark on the left
+.ch-art-portrait {
+  inset: 0 0 0 auto;
+  width: 64%;
+  filter: saturate(1.1) brightness(0.85);
+  transform: none;
+  object-position: center 30%;
+  mask-image:
+    linear-gradient(90deg, transparent 0%, #000 38%),
+    linear-gradient(0deg, transparent 0%, #000 30%);
+  mask-composite: intersect;
+  animation:
+    ch-art-in 0.8s ease both,
+    ch-art-drift 40s ease-in-out 0.8s infinite alternate;
+}
+
+.ch-art-shade {
+  background:
+    linear-gradient(90deg, rgb(5 6 10 / 0.95) 0%, rgb(5 6 10 / 0.7) 32%, rgb(5 6 10 / 0.1) 70%),
+    linear-gradient(0deg, rgb(5 6 10 / 0.97) 0%, rgb(5 6 10 / 0.5) 24%, rgb(5 6 10 / 0) 48%),
+    linear-gradient(180deg, rgb(5 6 10 / 0.8) 0%, rgb(5 6 10 / 0) 22%),
+    radial-gradient(ellipse at 50% 45%, transparent 50%, rgb(0 0 0 / 0.6) 100%);
+}
+
+.ch-aurora {
+  opacity: 0.55;
+}
+
+// header: tabs in a frosted pill, the clock on the right
+.ch-header {
+  gap: 14px;
+}
+
+.ch-header-tab {
+  margin-right: 0;
+  padding: 8px 20px;
+  border-radius: 999px;
+  font-size: 18px;
+  letter-spacing: 0.02em;
+
+  &::after {
+    display: none;
+  }
+}
+
+.ch-header-tab-active {
+  color: #0b0d12;
+  background: rgb(255 255 255 / 0.92);
+  box-shadow: 0 6px 24px rgb(0 0 0 / 0.35);
+}
+
+.ch-header-tab:not(.ch-header-tab-active) {
+  background: rgb(255 255 255 / 0.08);
+  backdrop-filter: blur(12px);
+}
+
+.ch-header-count {
+  background: rgb(255 255 255 / 0.1);
+  backdrop-filter: blur(12px);
+}
+
+.ch-clock {
+  font-size: 26px;
+  font-weight: 300;
+  letter-spacing: 0.04em;
+  text-shadow: 0 0 24px rgb(255 255 255 / 0.25);
+}
+
+// game row: bigger covers, the selected one lifted with a white ring
+.ch-row {
+  gap: 18px;
+  height: 330px;
+  margin-left: -40px;
+  padding-left: 52px;
+}
+
+.ch-tile {
+  width: 132px;
+  height: 132px;
+  border-radius: 22px;
+  filter: brightness(0.62) saturate(0.85);
+  box-shadow: 0 14px 32px rgb(0 0 0 / 0.55);
+  -webkit-box-reflect: below 12px linear-gradient(transparent 70%, rgb(255 255 255 / 0.16));
+
+  &:hover {
+    filter: brightness(0.9) saturate(1);
+  }
+
+  &.ch-tile-selected {
+    width: 196px;
+    height: 196px;
+    filter: none;
+    animation: none;
+    box-shadow:
+      0 0 0 3px rgb(255 255 255 / 0.95),
+      0 16px 34px rgb(0 0 0 / 0.55),
+      0 0 30px hsl(var(--ch-art-hue) 90% 60% / 0.35);
+  }
+}
+
+// the big title below already names the selected game
+.ch-tile-name {
+  display: none;
+}
+
+// selected game: big title, glass chips, a bright play button
+.ch-details {
+  gap: 18px;
+}
+
+.ch-title {
+  font-size: 76px;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  line-height: 0.98;
+  max-width: 1000px;
+  text-shadow:
+    0 6px 40px rgb(0 0 0 / 0.65),
+    0 0 80px hsl(var(--ch-art-hue) 90% 60% / 0.3);
+}
+
+.ch-logo {
+  max-height: 200px;
+}
+
+.ch-meta-icon,
+.ch-source {
+  backdrop-filter: blur(12px);
+}
+
+.ch-source {
+  padding: 5px 14px;
+  font-size: 14px;
+  letter-spacing: 0.04em;
+  background: rgb(255 255 255 / 0.12);
+}
+
+.ch-play {
+  padding: 16px 42px;
+  border-radius: 999px;
+  font-size: 22px;
+  font-weight: 700;
+  letter-spacing: 0.02em;
+  box-shadow:
+    0 10px 30px rgb(0 0 0 / 0.45),
+    0 0 40px rgb(255 255 255 / 0.18);
+  transition:
+    transform 0.15s ease,
+    box-shadow 0.2s ease;
+
+  &:hover {
+    transform: scale(1.04);
+    box-shadow:
+      0 14px 40px rgb(0 0 0 / 0.5),
+      0 0 60px rgb(255 255 255 / 0.32);
+  }
+}
+
+.ch-secondary {
+  border-radius: 999px;
+  background: rgb(255 255 255 / 0.1);
+  backdrop-filter: blur(12px);
+}
+
+// bottom: frosted glass buttons and cards
+.ch-library-button {
+  border-radius: 999px;
+  padding: 10px 22px;
+  border: 1px solid rgb(255 255 255 / 0.12);
+  background: rgb(255 255 255 / 0.07);
+  backdrop-filter: blur(16px);
+
+  &:hover {
+    background: rgb(255 255 255 / 0.16);
+  }
+}
+
+.ch-maker,
+.ch-console {
+  border-radius: 20px;
+  border: 1px solid rgb(255 255 255 / 0.1);
+  background: rgb(14 16 22 / 0.55);
+  backdrop-filter: blur(18px) saturate(1.2);
+  box-shadow: 0 18px 40px rgb(0 0 0 / 0.4);
+}
