@@ -151,3 +151,42 @@ export const ROOM_MAP = {
     ] as Rect[],
   },
 };
+
+/** how much of the monitor's width the TV takes while the console is on: big enough to use like
+ * a monitor, with the room still showing around it */
+export const TV_ON_WIDTH = 0.84;
+
+/** where the room's pictures sit on a monitor of this size (they cover it, like a wallpaper) */
+export function roomFit(width: number, height: number) {
+  const scale = Math.max(width / ROOM_IMAGE.width, height / ROOM_IMAGE.height);
+  return {
+    scale,
+    x: (width - ROOM_IMAGE.width * scale) / 2,
+    y: (height - ROOM_IMAGE.height * scale) / 2,
+  };
+}
+
+/**
+ * The view moved up to the TV while the console is on: `transform` for the room (with its origin
+ * at the top left) and the TV screen's box on the monitor after it.
+ */
+export function tvOnView(width: number, height: number) {
+  const fit = roomFit(width, height);
+  const xs = ROOM_MAP.front.tv.map((p) => p[0]);
+  const ys = ROOM_MAP.front.tv.map((p) => p[1]);
+  const left = fit.x + Math.min(...xs) * ROOM_IMAGE.width * fit.scale;
+  const right = fit.x + Math.max(...xs) * ROOM_IMAGE.width * fit.scale;
+  const top = fit.y + Math.min(...ys) * ROOM_IMAGE.height * fit.scale;
+  const bottom = fit.y + Math.max(...ys) * ROOM_IMAGE.height * fit.scale;
+  const w = right - left;
+  const h = bottom - top;
+  // as wide as asked, unless that makes it too tall for the monitor
+  const zoom = Math.min((width * TV_ON_WIDTH) / w, (height * 0.9) / h);
+  // the TV a little above the middle, so the top of the stand shows below it
+  const tx = width / 2 - (left + w / 2) * zoom;
+  const ty = height * 0.48 - (top + h / 2) * zoom;
+  return {
+    transform: `translate(${tx}px, ${ty}px) scale(${zoom})`,
+    screen: { left: left * zoom + tx, top: top * zoom + ty, width: w * zoom, height: h * zoom },
+  };
+}

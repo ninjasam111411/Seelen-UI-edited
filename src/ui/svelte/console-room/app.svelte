@@ -9,6 +9,7 @@
   import DiscFace from "./components/DiscFace.svelte";
   import GameCover from "./components/GameCover.svelte";
   import RoomScene from "./components/RoomScene.svelte";
+  import { tvOnView } from "./room-map.ts";
   import { sounds } from "./sounds.ts";
   import { startController, type PadButton } from "./controller.svelte.ts";
 
@@ -37,6 +38,21 @@
   const artHue = $derived(
     artDisc ? [...artDisc.title].reduce((acc, c) => (acc * 31 + c.charCodeAt(0)) % 360, 7) : 225,
   );
+
+  // ─── the TV the menu plays on ───────────────────────────────────────────────
+  const TV_CANVAS_WIDTH = 1920;
+  let screenWidth = $state(window.innerWidth);
+  let screenHeight = $state(window.innerHeight);
+  const tv = $derived(tvOnView(screenWidth, screenHeight));
+  const tvScale = $derived(tv.screen.width / TV_CANVAS_WIDTH);
+  onMount(() => {
+    const onResize = () => {
+      screenWidth = window.innerWidth;
+      screenHeight = window.innerHeight;
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  });
 
   /** zoomed into the room's TV: while turning on, and right before zooming back out */
   let roomZoomed = $state(false);
@@ -288,8 +304,7 @@
   class:ch-menu-open={home.menuOpen}
   style:--ch-art-hue={artHue}
 >
-  {#if !home.menuOpen}
-    <RoomScene
+  <RoomScene
       tvTitle={$t("title")}
       tvHint={$t("turn_on")}
       zoomed={roomZoomed}
@@ -302,7 +317,22 @@
       onBackground={toggleWindows}
       onPlayDisc={(disc) => home.play(disc)}
     />
-  {:else}
+
+  {#if home.menuOpen}
+  <!-- the home menu plays on the room's TV, drawn at 1920x1080 and scaled to its screen -->
+  <div
+    class="ch-tv"
+    style:left={tv.screen.left + "px"}
+    style:top={tv.screen.top + "px"}
+    style:width={tv.screen.width + "px"}
+    style:height={tv.screen.height + "px"}
+  >
+  <div
+    class="ch-tv-canvas"
+    style:width={TV_CANVAS_WIDTH + "px"}
+    style:height={tv.screen.height / tvScale + "px"}
+    style:transform={`scale(${tvScale})`}
+  >
   <!-- background art of the selected game -->
   <div class="ch-art">
     <!-- slow colored lights in the game's color, seen through and around its art -->
@@ -496,8 +526,6 @@
     </section>
   </div>
 
-  {/if}
-
   <!-- library: the desktop icons are covered, so files are reachable from here -->
   {#if home.libraryOpen}
     <div class="ch-library" role="dialog" tabindex="-1">
@@ -558,6 +586,13 @@
       <div class="ch-starting-text">{$t("starting", { 0: home.playing.title })}</div>
     </div>
   {/if}
+
+  </div>
+  <!-- glass of the screen: a soft reflection over the picture -->
+  <div class="ch-tv-glass"></div>
+  </div>
+  {/if}
+
 
   <!-- right-click menu of a game -->
   <input

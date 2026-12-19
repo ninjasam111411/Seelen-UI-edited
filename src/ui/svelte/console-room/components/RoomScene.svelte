@@ -13,7 +13,7 @@
   import FileIcon from "libs/ui/svelte/components/Icon/FileIcon.svelte";
   import { DRAWERS, type Disc, type DrawerId, home } from "../state.svelte.ts";
   import { sounds } from "../sounds.ts";
-  import { type Point, type Rect, ROOM_IMAGE, ROOM_MAP, type RoomView, VIEWS } from "../room-map.ts";
+  import { type Point, type Rect, ROOM_IMAGE, ROOM_MAP, roomFit, type RoomView, tvOnView, VIEWS } from "../room-map.ts";
   import DiscFace from "./DiscFace.svelte";
   import GameCover from "./GameCover.svelte";
 
@@ -61,14 +61,7 @@
   // ─── fitting the pictures to the monitor (they cover it, like a wallpaper) ──────────────────
   let width = $state(window.innerWidth);
   let height = $state(window.innerHeight);
-  const fit = $derived.by(() => {
-    const scale = Math.max(width / ROOM_IMAGE.width, height / ROOM_IMAGE.height);
-    return {
-      scale,
-      x: (width - ROOM_IMAGE.width * scale) / 2,
-      y: (height - ROOM_IMAGE.height * scale) / 2,
-    };
-  });
+  const fit = $derived(roomFit(width, height));
 
   function at([px, py]: Point) {
     return { x: fit.x + px * ROOM_IMAGE.width * fit.scale, y: fit.y + py * ROOM_IMAGE.height * fit.scale };
@@ -133,13 +126,8 @@
 
   // ─── zooming into the TV when the console turns on ──────────────────────────────────────────
   const tvRect = $derived(box(quadBox(ROOM_MAP.front.tv)));
-  const zoomTransform = $derived.by(() => {
-    if (!zoomed) return "none";
-    const z = Math.min(width / tvRect.width, height / tvRect.height) * 1.04;
-    const cx = tvRect.left + tvRect.width / 2;
-    const cy = tvRect.top + tvRect.height / 2;
-    return `translate(${width / 2 - cx * z}px, ${height / 2 - cy * z}px) scale(${z})`;
-  });
+  // the console on: the view moves up to the TV, which then shows the home menu
+  const zoomTransform = $derived(zoomed ? tvOnView(width, height).transform : "none");
 
   $effect(() => {
     if (zoomed && view !== "front") {
@@ -856,7 +844,13 @@
     }
   }
 
+  /* the console on: the room around the TV goes soft and dim, like a camera focused on the screen */
+  .room-zoomed .wall-picture {
+    filter: blur(2.5px) brightness(0.6);
+  }
+
   .wall-picture {
+    transition: filter 0.65s ease;
     position: absolute;
     max-width: none;
     max-height: none;
