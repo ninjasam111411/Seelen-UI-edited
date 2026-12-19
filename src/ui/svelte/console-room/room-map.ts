@@ -190,3 +190,23 @@ export function tvOnView(width: number, height: number) {
     screen: { left: left * zoom + tx, top: top * zoom + ty, width: w * zoom, height: h * zoom },
   };
 }
+
+/** Room looks. Each one is three Blender pictures in ./room/<id>-<wall>.jpg, all made from the same cameras, so ROOM_MAP fits every look. */
+export const ROOM_THEMES = [
+  { id: "room", name: "Living room" },
+  { id: "jungle", name: "Jungle" },
+] as const;
+export type RoomThemeId = (typeof ROOM_THEMES)[number]["id"];
+const THEME_KEY = "new-ui.room-theme";
+export function loadRoomTheme(): RoomThemeId {
+  try {
+    const v = localStorage.getItem(THEME_KEY);
+    if (ROOM_THEMES.some((t) => t.id === v)) return v as RoomThemeId;
+  } catch {}
+  return "room";
+}
+export function saveRoomTheme(id: RoomThemeId) {
+  try {
+    localStorage.setItem(THEME_KEY, id);
+  } catch {}
+}

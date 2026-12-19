@@ -13,7 +13,20 @@
   import FileIcon from "libs/ui/svelte/components/Icon/FileIcon.svelte";
   import { DRAWERS, type Disc, type DrawerId, home } from "../state.svelte.ts";
   import { sounds } from "../sounds.ts";
-  import { type Point, type Rect, ROOM_IMAGE, ROOM_MAP, roomFit, type RoomView, tvOnView, VIEWS } from "../room-map.ts";
+  import {
+    loadRoomTheme,
+    type Point,
+    type Rect,
+    ROOM_IMAGE,
+    ROOM_MAP,
+    ROOM_THEMES,
+    roomFit,
+    type RoomThemeId,
+    type RoomView,
+    saveRoomTheme,
+    tvOnView,
+    VIEWS,
+  } from "../room-map.ts";
   import DiscFace from "./DiscFace.svelte";
   import GameCover from "./GameCover.svelte";
 
@@ -50,6 +63,15 @@
     onBurnPath,
     onDiscMenu,
   }: Props = $props();
+
+  // which look the room has (living room, jungle, ...)
+  let theme = $state<RoomThemeId>(loadRoomTheme());
+  let themeMenu = $state(false);
+  function pickTheme(id: RoomThemeId) {
+    theme = id;
+    saveRoomTheme(id);
+    themeMenu = false;
+  }
 
   const DRAG_THRESHOLD = 6;
   /** how far a sideways drag has to go to turn to the next wall */
@@ -547,7 +569,7 @@
         >
           <img
             class="wall-picture"
-            src={`./room/room-${wall}.jpg`}
+            src={`./room/${theme}-${wall}.jpg`}
             alt=""
             draggable="false"
             style:left={px(fit.x)}
@@ -674,6 +696,33 @@
   <div class="vignette"></div>
 
   {#if !zoomed && !sorterDrawer}
+    <!-- pick the room's look -->
+    <div class="theme-pick">
+      <button
+        class="theme-button"
+        onclick={(e) => {
+          e.stopPropagation();
+          themeMenu = !themeMenu;
+        }}
+      >{ROOM_THEMES.find((t) => t.id === theme)?.name ?? "Room"}</button>
+      {#if themeMenu}
+        <div class="theme-menu">
+          {#each ROOM_THEMES as t (t.id)}
+            <button
+              class="theme-item"
+              class:theme-item-on={t.id === theme}
+              onclick={(e) => {
+                e.stopPropagation();
+                pickTheme(t.id);
+              }}
+            >
+              <img src={`./room/${t.id}-front.jpg`} alt="" draggable="false" />
+              <span>{t.name}</span>
+            </button>
+          {/each}
+        </div>
+      {/if}
+    </div>
     {#if VIEWS.indexOf(view) > 0}
       <button
         class="turn turn-left"
@@ -1423,5 +1472,69 @@
     width: 64px;
     height: 64px;
     filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.6));
+  }
+
+  .theme-pick {
+    display: block;
+    position: absolute;
+    left: 24px;
+    bottom: 24px;
+    z-index: 30;
+  }
+  .theme-button {
+    display: block;
+    padding: 8px 16px;
+    border-radius: 999px;
+    border: 1px solid rgba(255, 255, 255, 0.25);
+    background: rgba(10, 12, 16, 0.45);
+    backdrop-filter: blur(12px);
+    color: #fff;
+    font-size: 13px;
+    letter-spacing: 0.04em;
+    cursor: pointer;
+  }
+  .theme-button:hover {
+    background: rgba(255, 255, 255, 0.18);
+  }
+  .theme-menu {
+    display: flex;
+    gap: 12px;
+    position: absolute;
+    left: 0;
+    bottom: 48px;
+    padding: 12px;
+    border-radius: 16px;
+    background: rgba(10, 12, 16, 0.6);
+    backdrop-filter: blur(16px);
+    border: 1px solid rgba(255, 255, 255, 0.15);
+  }
+  .theme-item {
+    display: flex;
+    flex: none;
+    width: 184px;
+    flex-direction: column;
+    gap: 6px;
+    padding: 0;
+    background: none;
+    border: 2px solid transparent;
+    border-radius: 10px;
+    color: #fff;
+    font-size: 12px;
+    cursor: pointer;
+    overflow: hidden;
+  }
+  .theme-item img {
+    display: block;
+    width: 100%;
+    height: 101px;
+    object-fit: cover;
+  }
+  .theme-item span {
+    display: block;
+    padding: 0 8px 6px;
+    text-align: left;
+  }
+  .theme-item-on {
+    border-color: #fff;
   }
 </style>
