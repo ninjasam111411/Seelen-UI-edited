@@ -499,6 +499,9 @@
   const ROOM_DEPTH = FRONT_Z - BACK_Z;
   const STAND_TOP = 210;
   const STAND_FRONT_Z = BACK_Z + 300;
+  /** the table top: on the front's thick edge, which sits on top of the cabinet */
+  const LIP = 22;
+  const TABLE_Y = STAND_TOP - LIP;
   const CONSOLE_X = 590;
   const CONSOLE_W = 250;
   const CONSOLE_H = 380;
@@ -752,11 +755,13 @@
         <div class="stand-door">
           <span class="stand-handle"></span>
         </div>
+        <!-- the table top's thick front edge -->
+        <div class="stand-lip"></div>
         <!-- the ends fold back from the front's edges, so they always meet it -->
         <div class="stand-end stand-end-left"></div>
         <div class="stand-end stand-end-right"></div>
       </div>
-      <div class="plane stand-top" style:transform={place(0, STAND_TOP, STAND_FRONT_Z - 150, "rotateX(90deg)")}>
+      <div class="plane stand-top" style:transform={place(0, TABLE_Y, STAND_FRONT_Z - 150, "rotateX(90deg)")}>
         <div class="console-reflection"></div>
       </div>
       <div
@@ -765,34 +770,23 @@
         class:console-target={!!disc || !!inserting}
         class:console-over={disc?.overConsole}
         bind:this={consoleEl}
-        style:transform={place(CONSOLE_X, STAND_TOP - CONSOLE_H / 2, STAND_FRONT_Z - 60)}
+        style:transform={place(CONSOLE_X, TABLE_Y - CONSOLE_H / 2, STAND_FRONT_Z - 60)}
       >
         <svg viewBox="0 0 180 400" width={CONSOLE_W} height={CONSOLE_H} preserveAspectRatio="none" aria-hidden="true">
-          <defs>
-            <linearGradient id="cr-shell" x1="0" y1="0" x2="1" y2="0">
-              <stop offset="0" stop-color="#dfe3ea" />
-              <stop offset="0.45" stop-color="#ffffff" />
-              <stop offset="1" stop-color="#e9ecf2" />
-            </linearGradient>
-            <linearGradient id="cr-core" x1="0" y1="0" x2="0" y2="1">
-              <stop offset="0" stop-color="#1c1f27" />
-              <stop offset="1" stop-color="#07080b" />
-            </linearGradient>
-            <filter id="cr-glow" x="-200%" y="-10%" width="500%" height="120%">
-              <feGaussianBlur stdDeviation="3" />
-            </filter>
-          </defs>
+          <!-- no gradients or filters by id: those references don't resolve in the widget -->
           <!-- black core -->
-          <rect x="60" y="30" width="60" height="358" rx="10" fill="url(#cr-core)" />
+          <rect x="60" y="30" width="60" height="358" rx="10" fill="#14161c" />
+          <rect x="60" y="30" width="60" height="120" rx="10" fill="#262a34" opacity="0.6" />
           <!-- white wings that curve out at the top -->
-          <path d="M64 4 C 34 12 10 52 6 118 L 4 360 C 4 380 12 392 30 392 L 64 392 Z" fill="url(#cr-shell)" />
-          <path d="M116 4 C 146 12 170 52 174 118 L 176 360 C 176 380 168 392 150 392 L 116 392 Z" fill="url(#cr-shell)" />
-          <path d="M64 4 C 34 12 10 52 6 118" stroke="rgb(255 255 255 / 0.9)" stroke-width="1.5" fill="none" />
-          <path d="M116 4 C 146 12 170 52 174 118 L 176 360" stroke="rgb(0 0 0 / 0.08)" stroke-width="2" fill="none" />
-          <!-- the blue light along both sides of the core -->
+          <path d="M64 4 C 34 12 10 52 6 118 L 4 360 C 4 380 12 392 30 392 L 64 392 Z" fill="#eef1f5" />
+          <path d="M116 4 C 146 12 170 52 174 118 L 176 360 C 176 380 168 392 150 392 L 116 392 Z" fill="#f7f8fa" />
+          <path d="M64 4 C 34 12 10 52 6 118" stroke="#ffffff" stroke-width="1.5" fill="none" />
+          <!-- the blue light along both sides of the core (a glow made of wider, fainter strips) -->
           <g class="console-lights">
-            <rect x="65" y="50" width="4" height="320" rx="2" filter="url(#cr-glow)" />
-            <rect x="111" y="50" width="4" height="320" rx="2" filter="url(#cr-glow)" />
+            <rect x="61" y="46" width="12" height="328" rx="6" opacity="0.18" />
+            <rect x="107" y="46" width="12" height="328" rx="6" opacity="0.18" />
+            <rect x="63.5" y="48" width="7" height="324" rx="3.5" opacity="0.35" />
+            <rect x="109.5" y="48" width="7" height="324" rx="3.5" opacity="0.35" />
             <rect x="66" y="50" width="2" height="320" rx="1" />
             <rect x="112" y="50" width="2" height="320" rx="1" />
           </g>
@@ -1228,6 +1222,20 @@
   /* rotated planes: turned around their own top-left corner, so place() centers them where asked */
   .stand-top,
   .stand-glow,
+  .stand-lip {
+    position: absolute;
+    left: -14px;
+    right: -14px;
+    top: -22px;
+    height: 22px;
+    border-radius: 6px 6px 2px 2px;
+    background:
+      linear-gradient(180deg, rgb(255 230 200 / 0.35) 0, transparent 4px),
+      repeating-linear-gradient(90deg, rgb(255 255 255 / 0.04) 0 3px, transparent 3px 19px),
+      linear-gradient(180deg, #8a6444 0%, #6b4a31 100%);
+    box-shadow: 0 4px 8px rgb(0 0 0 / 0.45);
+  }
+
   .stand-end {
     position: absolute;
     top: 0;
@@ -1251,7 +1259,7 @@
   }
 
   .stand-top {
-    width: 1500px;
+    width: 1528px;
     height: 300px;
     border-radius: 6px;
     background:

@@ -152,12 +152,23 @@ pub fn start() {
                         *path == installer && at.elapsed() < REMIND_AFTER
                     });
                     if !recently_postponed {
-                        if !ask || ask_to_install().await {
-                            install(installer);
-                            return;
+                        let choice = if ask { ask_to_install().await } else { Choice::Now };
+                        match choice {
+                            Choice::Now => {
+                                install(installer);
+                                return;
+                            }
+                            Choice::NextStart => {
+                                // it is installed by itself the next time Seelen UI starts (when
+                                // the PC is turned on again): nothing more to ask until then
+                                log::info!("Edited updater: update left for the next start");
+                                return;
+                            }
+                            Choice::Later => {
+                                log::info!("Edited updater: update put off for later");
+                                postponed = Some((installer, std::time::Instant::now()));
+                            }
                         }
-                        log::info!("Edited updater: update put off for later");
-                        postponed = Some((installer, std::time::Instant::now()));
                     }
                 }
                 Ok(None) => log::trace!("Edited updater: up to date ({current})"),
@@ -169,27 +180,51 @@ pub fn start() {
     });
 }
 
+enum Choice {
+    Now,
+    /// when the PC is turned off and on again
+    NextStart,
+    /// asked again in a while
+    Later,
+}
+
+const INSTALL_NOW: &str = "Install now";
+const NEXT_START: &str = "When I turn the PC on";
+const LATER: &str = "Remind me later";
+
 /// Asks before closing Seelen UI to update, since something may be open in it.
-async fn ask_to_install() -> bool {
-    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
-    tokio::task::spawn_blocking(|| {
+async fn ask_to_install() -> Choice {
+    use tauri_plugin_dialog::{
+        DialogExt, MessageDialogButtons, MessageDialogKind, MessageDialogResult,
+    };
+    let result = tokio::task::spawn_blocking(|| {
         crate::app::get_app_handle()
             .dialog()
             .message(
                 "A new version of Seelen UI Edited is ready.\n\n\
-                 Install it now? Seelen UI closes for a few seconds and opens again by itself \
-                 (Windows will ask you to allow the installer: click Yes).",
+                 Install now: Seelen UI closes for a few seconds and opens again by itself \
+                 (Windows asks you to allow the installer: click Yes).\n\n\
+                 When I turn the PC on: it is installed by itself the next time your PC starts, \
+                 so turning the PC off at the end of the day is enough.",
             )
             .title("Update ready")
             .kind(MessageDialogKind::Info)
-            .buttons(MessageDialogButtons::OkCancelCustom(
-                "Install now".to_string(),
-                "Later".to_string(),
+            .buttons(MessageDialogButtons::YesNoCancelCustom(
+                INSTALL_NOW.to_string(),
+                NEXT_START.to_string(),
+                LATER.to_string(),
             ))
-            .blocking_show()
+            .blocking_show_with_result()
     })
     .await
-    .unwrap_or(false)
+    .unwrap_or_default();
+    match result {
+        MessageDialogResult::Yes => Choice::Now,
+        MessageDialogResult::No => Choice::NextStart,
+        MessageDialogResult::Custom(label) if label == INSTALL_NOW => Choice::Now,
+        MessageDialogResult::Custom(label) if label == NEXT_START => Choice::NextStart,
+        _ => Choice::Later,
+    }
 }
 
 /// Downloads the published installer when its commit differs from this build's.
