@@ -48,7 +48,7 @@ export const Navigation = memo(() => {
     RoutePath.SettingsByApplication,
     RoutePath.Shortcuts,
   ];
-  const devGroup = [RoutePath.DevTools];
+  const devGroup = [RoutePath.DevTools, RoutePath.Credits];
 
   return (
     <div
@@ -58,7 +58,7 @@ export const Navigation = memo(() => {
     >
       <div className={cs.header} onClick={() => setCollapsed(!collapsed)}>
         <img src="./logo.svg" />
-        <h1>Seelen UI</h1>
+        <h1>New UI</h1>
         <Icon className={cs.chevron} iconName="FaChevronLeft" />
       </div>
 

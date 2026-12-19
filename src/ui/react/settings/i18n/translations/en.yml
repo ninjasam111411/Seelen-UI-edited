@@ -37,7 +37,7 @@ apps_configurations:
   export: Export
   export_full: Export settings by application
   extra_info: >-
-    Seelen UI use only one identifier per app (first match found) so the order
+    New UI use only one identifier per app (first match found) so the order
     in how are specificated is important, the latest added will be prioritized,
     as note the table is sorted by default from latest to old.
   identifier:
@@ -79,7 +79,7 @@ devtools:
   data_folder: Data Folder
   enable: Enable Developer Tools
   enable_description: >-
-    Unlocks advanced tools for inspecting and debugging Seelen UI internals. Not
+    Unlocks advanced tools for inspecting and debugging New UI internals. Not
     intended for regular use.
   icons: Cached Icons
   install_folder: Installation Folder
@@ -116,7 +116,7 @@ devtools:
     widget_id: Widget ID
 discord_banner:
   message: >-
-    Connect with other Seelen UI users, get help, share themes, and stay up to
+    Connect with other New UI users, get help, share themes, and stay up to
     date with the latest news.
   title: Join our Community
 extras:
@@ -165,7 +165,7 @@ general:
     plugged: Plugged or charging
   polling_interval: System polling interval
   polling_interval_description: >-
-    How often (in seconds) Seelen UI checks system resources like CPU, RAM,
+    How often (in seconds) New UI checks system resources like CPU, RAM,
     network, and disk activity. A smaller number means more frequent updates,
     but slightly higher resource usage.
   saturday: Saturday
@@ -184,6 +184,7 @@ global: Global
 header:
   labels:
     config: Configurations
+    credits: Credits
     developer: For developers
     extras: Extras
     general: General
@@ -221,7 +222,7 @@ reset_configurations: Reset configurations
 reset_to_default: Reset to default value
 resources:
   affected_widgets: Affected Widgets
-  app_outdated: This resource requires a newer version of Seelen UI to work properly.
+  app_outdated: This resource requires a newer version of New UI to work properly.
   coming_soon: Coming Soon
   corrupted_wallpaper: Failed to extract thumbnail - corrupted or unsupported video format
   delete: Delete Resource
@@ -233,7 +234,7 @@ resources:
   modified: Modified
   open_folder: Open resource folder
   outdated: >-
-    This resource was designed for an older version of Seelen UI and might not
+    This resource was designed for an older version of New UI and might not
     work properly.
   see_on_website: See on website
   update_now: Update
@@ -242,7 +243,7 @@ resources:
 review_request:
   not_now: Not now
   sure: Sure!
-  title: Enjoying Seelen UI?
+  title: Enjoying New UI?
 save: Save
 save_and_restart: Save & Restart
 search: Search
@@ -251,7 +252,7 @@ security:
   perms:
     kill_processes: Force close applications
     manage_app_windows: Control the windows of other applications
-    modify_configuration: Modify the Seelen UI configuration
+    modify_configuration: Modify the New UI configuration
     open_file: Open files
     run: Run programs
 see_more: See More
@@ -269,7 +270,7 @@ shortcuts:
     conflicting widgets or reassign the duplicate key binding to resolve.
   enable: Enable built-in shortcuts system
   enable_tooltip: >-
-    Disable if you will implement your own shortcuts system using the Seelen UI
+    Disable if you will implement your own shortcuts system using the New UI
     Client
   labels:
     create_new_workspace: Create new Workspace
@@ -429,14 +430,14 @@ weg:
 welcome:
   give_a_review: Give a Review
   message: >-
-    Seelen UI is a free and open source desktop environment for Windows. Here
+    New UI is a free and open source desktop environment for Windows. Here
     you have full control over how your desktop looks and behaves, allowing you
     to customize every detail to match your workflow and style.
   ok: Let's start!
   review: >-
-    If you enjoy using Seelen UI, consider leaving a review on the store — your
+    If you enjoy using New UI, consider leaving a review on the store — your
     feedback helps the project grow and improve.
-  title: Welcome to Seelen UI!
+  title: Welcome to New UI!
 widget:
   add_workspace_override: Override on a workspace
   default_instance: Default Instance
@@ -481,3 +482,18 @@ wm:
   workspace_offset: Workspaces Offset (Margins)
   workspace_padding: Workspaces Padding
 'yes': 'Yes'
+home_page:
+  subtitle: Your own desktop, made your way.
+  links:
+    room: Console Home room
+    toolbar: Top bar
+    dock: Dock
+    themes: Themes and resources
+credits:
+  title: Credits
+  seelen: >-
+    New UI is built on Seelen UI, the open source desktop environment for Windows made by Eythan
+    David and its contributors. Thank you!
+  license: Seelen UI and New UI are free software under the GNU AGPL v3 license.
+  source: New UI's source code
+  polyhaven: The room's textures, lamp and plants come from Poly Haven (CC0).

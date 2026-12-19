@@ -1,0 +1,49 @@
+.home {
+  display: flex;
+  flex-direction: column;
+  gap: 24px;
+}
+
+.hero {
+  display: flex;
+  align-items: center;
+  gap: 20px;
+  padding: 28px;
+  border-radius: 16px;
+  background:
+    radial-gradient(120% 140% at 0% 0%, color-mix(in srgb, var(--system-accent-color) 35%, transparent), transparent 60%),
+    var(--slu-std-ui-bg-color, rgb(0 0 0 / 0.2));
+}
+
+.logo {
+  width: 72px;
+  height: 72px;
+}
+
+.title {
+  font-size: 2rem;
+  font-weight: 700;
+}
+
+.subtitle {
+  color: var(--slu-std-fg-secondary-color, inherit);
+}
+
+.links {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(180px, 1fr));
+  gap: 12px;
+}
+
+.link {
+  display: block;
+  padding: 18px;
+  border-radius: 12px;
+  font-weight: 600;
+  background: var(--slu-std-ui-bg-color, rgb(255 255 255 / 0.05));
+  transition: background-color 0.15s ease;
+}
+
+.link:hover {
+  background: var(--slu-std-ui-hover-overlay, rgb(255 255 255 / 0.1));
+}

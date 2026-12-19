@@ -1,9 +1,10 @@
 <script lang="ts">
-  // The room shown while the console is "off": drawn with CSS 3D on a 1920x1080 stage that is
-  // scaled to cover the monitor. Drag to look around and scroll to walk. The shelf on the left
-  // wall holds the game discs: drag one into the console to play it. Clicking the TV turns the
-  // console on: the view zooms into the TV and the home menu opens. A quick, still click anywhere
-  // else minimizes the windows (and brings them back on the next one), like a Mac's wallpaper.
+  // The room shown while the console is "off": three photo-real pictures of the same room, made
+  // in Blender (public/room/), one per wall. Drag sideways or use the arrows to turn to another
+  // wall. Front: the TV (click to turn the console on) and the console. Left: the shelves with the
+  // game cases (drag one into the console, or click it). Right: the file sorter (its drawers slide
+  // out) with the disc maker on top (drop files on it). A quick, still click anywhere else
+  // minimizes the windows (and brings them back on the next one), like a Mac's wallpaper.
 
   import { onMount } from "svelte";
   import { invoke, SeelenCommand } from "@seelen-ui/lib";
@@ -12,7 +13,9 @@
   import FileIcon from "libs/ui/svelte/components/Icon/FileIcon.svelte";
   import { DRAWERS, type Disc, type DrawerId, home } from "../state.svelte.ts";
   import { sounds } from "../sounds.ts";
+  import { type Point, type Rect, ROOM_IMAGE, ROOM_MAP, type RoomView, VIEWS } from "../room-map.ts";
   import DiscFace from "./DiscFace.svelte";
+  import GameCover from "./GameCover.svelte";
 
   interface Props {
     tvTitle: string;
@@ -48,21 +51,298 @@
     onDiscMenu,
   }: Props = $props();
 
-  // ─── file sorter: a drawer slides out and its files can be flipped through ──
+  const DRAG_THRESHOLD = 6;
+  /** how far a sideways drag has to go to turn to the next wall */
+  const TURN_DRAG = 90;
+  /** time the pictures take to change */
+  const TURN_MS = 650;
+  const SHELF_SIZE = 16;
+
+  // ─── fitting the pictures to the monitor (they cover it, like a wallpaper) ──────────────────
+  let width = $state(window.innerWidth);
+  let height = $state(window.innerHeight);
+  const fit = $derived.by(() => {
+    const scale = Math.max(width / ROOM_IMAGE.width, height / ROOM_IMAGE.height);
+    return {
+      scale,
+      x: (width - ROOM_IMAGE.width * scale) / 2,
+      y: (height - ROOM_IMAGE.height * scale) / 2,
+    };
+  });
+
+  function at([px, py]: Point) {
+    return { x: fit.x + px * ROOM_IMAGE.width * fit.scale, y: fit.y + py * ROOM_IMAGE.height * fit.scale };
+  }
+
+  function box([x0, y0, x1, y1]: Rect) {
+    const a = at([x0, y0]);
+    const b = at([x1, y1]);
+    return { left: a.x, top: a.y, width: b.x - a.x, height: b.y - a.y };
+  }
+
+  function quadBox(quad: Point[]): Rect {
+    const xs = quad.map((p) => p[0]);
+    const ys = quad.map((p) => p[1]);
+    return [Math.min(...xs), Math.min(...ys), Math.max(...xs), Math.max(...ys)];
+  }
+
+  function px(value: number) {
+    return `${value}px`;
+  }
+
+  onMount(() => {
+    const onResize = () => {
+      width = window.innerWidth;
+      height = window.innerHeight;
+    };
+    window.addEventListener("resize", onResize);
+    return () => window.removeEventListener("resize", onResize);
+  });
+
+  // ─── turning between the walls ──────────────────────────────────────────────────────────────
+  let view = $state<RoomView>("front");
+  /** the wall the room turned from, still fading out */
+  let leaving = $state<RoomView | null>(null);
+  let turning = $state(false);
+
+  function turnTo(next: RoomView, then?: () => void) {
+    if (next === view) {
+      then?.();
+      return;
+    }
+    leaving = view;
+    view = next;
+    turning = true;
+    sounds.move();
+    setTimeout(() => {
+      leaving = null;
+      turning = false;
+      then?.();
+    }, TURN_MS);
+  }
+
+  function turnBy(step: number) {
+    const next = VIEWS[VIEWS.indexOf(view) + step];
+    if (next) turnTo(next);
+  }
+
+  /** -1: the wall is to the left of the one in front, 1: to the right */
+  function side(of: RoomView) {
+    return Math.sign(VIEWS.indexOf(of) - VIEWS.indexOf(view));
+  }
+
+  // ─── zooming into the TV when the console turns on ──────────────────────────────────────────
+  const tvRect = $derived(box(quadBox(ROOM_MAP.front.tv)));
+  const zoomTransform = $derived.by(() => {
+    if (!zoomed) return "none";
+    const z = Math.min(width / tvRect.width, height / tvRect.height) * 1.04;
+    const cx = tvRect.left + tvRect.width / 2;
+    const cy = tvRect.top + tvRect.height / 2;
+    return `translate(${width / 2 - cx * z}px, ${height / 2 - cy * z}px) scale(${z})`;
+  });
+
+  $effect(() => {
+    if (zoomed && view !== "front") {
+      view = "front";
+      leaving = null;
+    }
+  });
+
+  function turnOn(e: MouseEvent) {
+    e.stopPropagation();
+    if (dragged) return;
+    onTurnOn();
+  }
+
+  // ─── pressing on the room: a still click minimizes the windows, a drag turns ────────────────
+  let press: { x: number; y: number; moved: boolean } | null = null;
+  /** the last press was a drag, so its click is ignored */
+  let dragged = false;
+
+  function onRoomDown(e: PointerEvent) {
+    if (e.button !== 0 || zoomed) return;
+    // the boxes of the discs are checked by hand: they are small and easy to miss
+    const hit = view === "left" ? discAt(e.clientX, e.clientY) : undefined;
+    if (hit) {
+      grabDisc(e, hit);
+      return;
+    }
+    press = { x: e.clientX, y: e.clientY, moved: false };
+  }
+
+  function onRoomClick(e: MouseEvent) {
+    if (dragged || zoomed || e.target !== e.currentTarget) return;
+    onBackground();
+  }
+
+  function onPointerMove(e: PointerEvent) {
+    if (file) {
+      moveFile(e);
+      return;
+    }
+    if (disc) {
+      moveDisc(e);
+      return;
+    }
+    if (press && !press.moved && Math.hypot(e.clientX - press.x, e.clientY - press.y) > DRAG_THRESHOLD) {
+      press = { ...press, moved: true };
+    }
+  }
+
+  function onPointerUp(e: PointerEvent) {
+    dragged = !!press?.moved;
+    if (press?.moved && !sorterDrawer) {
+      const dx = e.clientX - press.x;
+      // dragging the picture to the right shows what is to the left, like turning your head
+      if (Math.abs(dx) > TURN_DRAG) turnBy(dx > 0 ? -1 : 1);
+    }
+    press = null;
+    if (file) dropFile();
+    if (disc) dropDisc();
+  }
+
+  function onWheel(e: WheelEvent) {
+    if (zoomed || sorterDrawer || turning) return;
+    const delta = Math.abs(e.deltaX) > Math.abs(e.deltaY) ? e.deltaX : e.deltaY;
+    if (Math.abs(delta) > 30) turnBy(delta > 0 ? 1 : -1);
+  }
+
+  // ─── the shelves: 16 game cases at a time, the arrows flip to the next ones ─────────────────
+  let shelfPage = $state(0);
+  const shelfPages = $derived(Math.max(1, Math.ceil(discs.length / SHELF_SIZE)));
+  const page = $derived(Math.min(shelfPage, shelfPages - 1));
+  const shelfDiscs = $derived(discs.slice(page * SHELF_SIZE, (page + 1) * SHELF_SIZE));
+  const shelfArrows = $derived.by(() => {
+    const slots = ROOM_MAP.left.slots;
+    if (!slots.length) return null;
+    const all = quadBox(slots.flat());
+    return box([all[0], all[3] + 0.04, all[2], all[3] + 0.09]);
+  });
+
+  function flipShelf(e: MouseEvent, step: number) {
+    e.stopPropagation();
+    shelfPage = (page + step + shelfPages) % shelfPages;
+    sounds.move();
+  }
+
+  // ─── carrying a game case to the console ────────────────────────────────────────────────────
+  let disc = $state<{ disc: Disc; x: number; y: number; overConsole: boolean } | null>(null);
+  let consoleEl: HTMLDivElement | undefined = $state();
+  /** where the case was picked up: let go there, it is a click and the disc just goes in */
+  let grabbedAt = { x: 0, y: 0 };
+
+  /** the shelf disc whose on-screen box holds the point */
+  function discAt(x: number, y: number): Disc | undefined {
+    if (zoomed || sorterDrawer) return undefined;
+    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-disc-id]"))) {
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0) continue;
+      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
+        return shelfDiscs.find((d) => d.id === el.dataset.discId);
+      }
+    }
+    return undefined;
+  }
+
+  function grabDisc(e: PointerEvent, item: Disc) {
+    if (e.button !== 0 || zoomed) return;
+    e.stopPropagation();
+    e.preventDefault();
+    press = null;
+    grabbedAt = { x: e.clientX, y: e.clientY };
+    disc = { disc: item, x: e.clientX, y: e.clientY, overConsole: false };
+    sounds.select();
+  }
+
+  function moveDisc(e: PointerEvent) {
+    if (!disc) return;
+    const moved = Math.hypot(e.clientX - grabbedAt.x, e.clientY - grabbedAt.y) > DRAG_THRESHOLD;
+    // carrying it away from the shelf: turn to face the console
+    if (moved && view === "left" && !turning) turnTo("front");
+    const rect = consoleEl?.getBoundingClientRect();
+    const pad = 80;
+    const over = view === "front" && !turning && !!rect &&
+      e.clientX > rect.left - pad &&
+      e.clientX < rect.right + pad &&
+      e.clientY > rect.top - pad &&
+      e.clientY < rect.bottom + pad;
+    disc = { ...disc, x: e.clientX, y: e.clientY, overConsole: over };
+  }
+
+  function dropDisc() {
+    if (!disc) return;
+    const dropped = disc;
+    disc = null;
+    const clicked = Math.hypot(dropped.x - grabbedAt.x, dropped.y - grabbedAt.y) < DRAG_THRESHOLD;
+    if (dropped.overConsole || clicked) insertDisc(dropped.disc, dropped.x, dropped.y);
+    else if (view === "front") turnTo("left");
+  }
+
+  // ─── putting a disc in: it flies to the slot, slides in with a thunk, the console lights up ──
+  let inserting = $state<{ disc: Disc; x: number; y: number } | null>(null);
+  let insertEl: HTMLDivElement | undefined = $state();
+  /** the console just took a disc: flash of light and a little jolt of the room */
+  let thunk = $state(false);
+
+  function insertDisc(item: Disc, x: number, y: number) {
+    if (inserting) return;
+    inserting = { disc: item, x, y };
+    turnTo("front");
+  }
+
+  $effect(() => {
+    const el = insertEl;
+    const ins = inserting;
+    if (!el || !ins) return;
+    let animation: Animation | undefined;
+    let contact: ReturnType<typeof setTimeout> | undefined;
+    // the room may still be turning to the console: aim once it stopped
+    const start = setTimeout(
+      () => {
+        const rect = consoleEl?.getBoundingClientRect();
+        const tx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
+        // the slot is near the top of the console
+        const ty = rect ? rect.top + rect.height * 0.2 : window.innerHeight / 2;
+        const dx = tx - ins.x;
+        const dy = ty - ins.y;
+        const to = (x: number, y: number, sx: number, sy: number, turn: number) =>
+          `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${sx}, ${sy}) rotate(${turn}deg)`;
+        animation = el.animate(
+          [
+            { transform: to(0, 0, 1, 1, 0), opacity: 1, offset: 0 },
+            { transform: to(dx, dy - 50, 0.45, 0.45, 300), opacity: 1, offset: 0.55 },
+            // lines up with the slot, edge on
+            { transform: to(dx, dy - 10, 0.3, 0.06, 360), opacity: 1, offset: 0.8 },
+            // and slides in
+            { transform: to(dx, dy + 6, 0.22, 0.03, 360), opacity: 0, offset: 1 },
+          ],
+          { duration: 820, easing: "cubic-bezier(0.3, 0.7, 0.4, 1)", fill: "forwards" },
+        );
+        contact = setTimeout(() => sounds.insert(), 600);
+        animation.onfinish = () => {
+          thunk = true;
+          setTimeout(() => (thunk = false), 700);
+          inserting = null;
+          onPlayDisc(ins.disc);
+        };
+      },
+      turning ? TURN_MS : 0,
+    );
+    return () => {
+      clearTimeout(start);
+      clearTimeout(contact);
+      animation?.cancel();
+    };
+  });
+
+  // ─── the file sorter: a drawer slides out and its files can be flipped through ──────────────
   let sorterDrawer = $state<DrawerId | null>(null);
-  /** where the camera was before turning to the sorter, to go back there on close */
-  let beforeSorter: { yaw: number; pitch: number; x: number; z: number } | null = null;
-  /** turned to the right wall, so the disc maker is in view above the open drawer */
-  const SORTER_VIEW = { yaw: 62, pitch: -6, x: 250, z: 120 };
 
   function openDrawer(e: MouseEvent, drawer: DrawerId) {
     e.stopPropagation();
     if (dragged) return;
     sounds.select();
-    if (!sorterDrawer) {
-      beforeSorter = { yaw, pitch, x: cameraX, z: cameraZ };
-      moveCamera(SORTER_VIEW);
-    }
+    turnTo("right");
     sorterDrawer = drawer;
     folderStack = [];
     home.loadDrawer(drawer);
@@ -145,17 +425,6 @@
   function closeSorter() {
     sorterDrawer = null;
     sounds.back();
-    if (beforeSorter) moveCamera(beforeSorter);
-    beforeSorter = null;
-  }
-
-  function moveCamera(to: { yaw: number; pitch: number; x: number; z: number }) {
-    returning = true;
-    yaw = to.yaw;
-    pitch = to.pitch;
-    cameraX = to.x;
-    cameraZ = to.z;
-    setTimeout(() => (returning = false), 520);
   }
 
   /** wheel over the open drawer flips through the files */
@@ -166,22 +435,20 @@
     folderRow?.scrollBy({ left: (e.deltaY + e.deltaX) * 1.4 });
   }
 
-  // ─── carrying a file from the sorter to the disc maker ─────────────────────
-  let makerEl: HTMLButtonElement | undefined = $state();
+  // ─── carrying a file to the disc maker (from the sorter or from Explorer) ───────────────────
+  let makerEl: HTMLDivElement | undefined = $state();
   let file = $state<{ path: string; title: string; iconPath: string | null; x: number; y: number; moved: boolean } | null>(
     null,
   );
-  /** something (a file from the sorter or from Explorer) is held over the disc maker */
+  /** something is held over the disc maker */
   let overMaker = $state(false);
 
-  /** whether a screen point is on the disc maker (only while it is in view) */
+  /** whether a screen point is on the disc maker (only while its wall is in view) */
   function onMaker(x: number, y: number): boolean {
+    if (view !== "right" || zoomed) return false;
     const rect = makerEl?.getBoundingClientRect();
-    if (!rect || rect.width <= 0 || rect.width > window.innerWidth) return false;
-    if (rect.right < 0 || rect.left > window.innerWidth || rect.bottom < 0 || rect.top > window.innerHeight) {
-      return false;
-    }
-    const pad = 50;
+    if (!rect || rect.width <= 0) return false;
+    const pad = 60;
     return x > rect.left - pad && x < rect.right + pad && y > rect.top - pad && y < rect.bottom + pad;
   }
 
@@ -266,544 +533,180 @@
       timers.forEach(clearTimeout);
     };
   });
-
-  let pressAt: { x: number; y: number; t: number } | null = null;
-
-  // ─── camera: drag to look, scroll to walk ──────────────────────────────────
-  const MAX_PITCH = 30;
-  const WALK_LIMIT_X = 1050;
-  const WALK_LIMIT_Z_BACK = -950;
-  const WALK_LIMIT_Z_FRONT = 1150;
-  /** movement before a press counts as a drag (and not as a click) */
-  const DRAG_THRESHOLD = 6;
-  const SHELF_SIZE = 16;
-
-  let yaw = $state(0);
-  let pitch = $state(0);
-  let cameraX = $state(0);
-  // starts where the room was designed to be seen from
-  let cameraZ = $state(900);
-  /** going back to the start position before zooming into the TV */
-  let returning = $state(false);
-  let looking = $state<{ x: number; y: number; moved: boolean } | null>(null);
-
-  /** the shelf shows 16 discs at a time; the arrows flip to the next ones */
-  let shelfPage = $state(0);
-  const shelfPages = $derived(Math.max(1, Math.ceil(discs.length / SHELF_SIZE)));
-  const page = $derived(Math.min(shelfPage, shelfPages - 1));
-  const shelfDiscs = $derived(discs.slice(page * SHELF_SIZE, (page + 1) * SHELF_SIZE));
-
-  function flipShelf(e: MouseEvent, step: number) {
-    e.stopPropagation();
-    if (dragged) return;
-    shelfPage = (page + step + shelfPages) % shelfPages;
-    sounds.move();
-  }
-
-  function clamp(value: number, min: number, max: number) {
-    return Math.min(Math.max(value, min), max);
-  }
-
-  function onLookMove(e: PointerEvent) {
-    if (file) {
-      moveFile(e);
-      return;
-    }
-    if (disc) {
-      moveDisc(e);
-      return;
-    }
-    if (!looking || zoomed) return;
-    const dx = e.clientX - looking.x;
-    const dy = e.clientY - looking.y;
-    if (!looking.moved && Math.hypot(dx, dy) < DRAG_THRESHOLD) return;
-    looking = { x: e.clientX, y: e.clientY, moved: true };
-    // grabbing the room: dragging right turns the view left
-    yaw -= dx * 0.12;
-    pitch = clamp(pitch + dy * 0.1, -MAX_PITCH, MAX_PITCH);
-  }
-
-  function onWheel(e: WheelEvent) {
-    if (zoomed || returning || sorterDrawer) return;
-    e.preventDefault();
-    const step = -e.deltaY * 1.2;
-    const radians = (yaw * Math.PI) / 180;
-    cameraX = clamp(cameraX + Math.sin(radians) * step, -WALK_LIMIT_X, WALK_LIMIT_X);
-    cameraZ = clamp(cameraZ - Math.cos(radians) * step, WALK_LIMIT_Z_BACK, WALK_LIMIT_Z_FRONT);
-  }
-
-  /** Walks back to the start position (facing the TV and console), then calls `then`. */
-  function returnToStart(then?: () => void) {
-    const moved = yaw !== 0 || pitch !== 0 || cameraX !== 0 || cameraZ !== CAMERA_Z;
-    if (!moved) {
-      then?.();
-      return;
-    }
-    returning = true;
-    yaw = 0;
-    pitch = 0;
-    cameraX = 0;
-    cameraZ = CAMERA_Z;
-    setTimeout(() => {
-      returning = false;
-      then?.();
-    }, 520);
-  }
-
-  /** the zoom into the TV is made for the start position, so walk back there first */
-  function turnOn() {
-    returnToStart(onTurnOn);
-  }
-
-  // ─── dragging a disc from the shelf into the console ───────────────────────
-  let disc = $state<{ disc: Disc; x: number; y: number; overConsole: boolean } | null>(null);
-  let consoleEl: HTMLDivElement | undefined = $state();
-
-  /** the shelf disc whose on-screen box holds the point (only discs that are in view) */
-  function discAt(x: number, y: number): Disc | undefined {
-    if (zoomed || sorterDrawer) return undefined;
-    for (const el of Array.from(document.querySelectorAll<HTMLElement>("[data-disc-id]"))) {
-      const rect = el.getBoundingClientRect();
-      if (rect.width <= 0 || rect.width > window.innerWidth / 3) continue;
-      if (x >= rect.left && x <= rect.right && y >= rect.top && y <= rect.bottom) {
-        return shelfDiscs.find((d) => d.id === el.dataset.discId);
-      }
-    }
-    return undefined;
-  }
-
-  /** where the disc was picked up: let go there, it is a click and the disc just goes in */
-  let grabbedAt = { x: 0, y: 0 };
-
-  function grabDisc(e: PointerEvent, item: Disc) {
-    if (e.button !== 0 || zoomed) return;
-    e.stopPropagation();
-    e.preventDefault();
-    pressAt = null;
-    looking = null;
-    grabbedAt = { x: e.clientX, y: e.clientY };
-    disc = { disc: item, x: e.clientX, y: e.clientY, overConsole: false };
-    // turn to face the console, so the disc can be carried to it
-    returnToStart();
-  }
-
-  function moveDisc(e: PointerEvent) {
-    if (!disc) return;
-    const rect = consoleEl?.getBoundingClientRect();
-    // a console behind the camera gets a huge, meaningless box: only a visible one counts
-    const visible = !!rect &&
-      rect.width > 0 &&
-      rect.width < window.innerWidth / 2 &&
-      rect.right > 0 &&
-      rect.left < window.innerWidth &&
-      rect.bottom > 0 &&
-      rect.top < window.innerHeight;
-    // generous target: the console is small from across the room
-    const pad = 70;
-    const over = visible && !!rect &&
-      e.clientX > rect.left - pad &&
-      e.clientX < rect.right + pad &&
-      e.clientY > rect.top - pad &&
-      e.clientY < rect.bottom + pad;
-    disc = { ...disc, x: e.clientX, y: e.clientY, overConsole: over };
-  }
-
-  /** the last press was a drag to look around, so its click is ignored */
-  let dragged = false;
-
-  function onPointerUp() {
-    dragged = !!looking?.moved;
-    looking = null;
-    if (file) dropFile();
-    if (!disc) return;
-    const dropped = disc;
-    disc = null;
-    const clicked = Math.hypot(dropped.x - grabbedAt.x, dropped.y - grabbedAt.y) < DRAG_THRESHOLD;
-    if (dropped.overConsole || clicked) insertDisc(dropped.disc, dropped.x, dropped.y);
-  }
-
-  // ─── putting a disc in: it flies to the slot, slides in with a thunk, the console lights up ──
-  let inserting = $state<{ disc: Disc; x: number; y: number } | null>(null);
-  let insertEl: HTMLDivElement | undefined = $state();
-  /** the console just took a disc: flash of light and a little jolt of the room */
-  let thunk = $state(false);
-
-  function insertDisc(item: Disc, x: number, y: number) {
-    if (inserting) return;
-    inserting = { disc: item, x, y };
-  }
-
-  $effect(() => {
-    const el = insertEl;
-    const ins = inserting;
-    if (!el || !ins) return;
-    let animation: Animation | undefined;
-    let contact: ReturnType<typeof setTimeout> | undefined;
-    // the camera may still be turning to the console: aim once it stopped
-    const start = setTimeout(
-      () => {
-        const rect = consoleEl?.getBoundingClientRect();
-        const tx = rect ? rect.left + rect.width / 2 : window.innerWidth / 2;
-        // the slot is near the top of the console
-        const ty = rect ? rect.top + rect.height * 0.24 : window.innerHeight / 2;
-        const dx = tx - ins.x;
-        const dy = ty - ins.y;
-        const at = (x: number, y: number, sx: number, sy: number, turn: number) =>
-          `translate(calc(-50% + ${x}px), calc(-50% + ${y}px)) scale(${sx}, ${sy}) rotate(${turn}deg)`;
-        animation = el.animate(
-          [
-            { transform: at(0, 0, 1, 1, 0), opacity: 1, offset: 0 },
-            { transform: at(dx, dy - 50, 0.5, 0.5, 300), opacity: 1, offset: 0.55 },
-            // lines up with the slot, edge on
-            { transform: at(dx, dy - 14, 0.42, 0.08, 360), opacity: 1, offset: 0.8 },
-            // and slides in
-            { transform: at(dx, dy + 6, 0.3, 0.04, 360), opacity: 0, offset: 1 },
-          ],
-          { duration: 820, easing: "cubic-bezier(0.3, 0.7, 0.4, 1)", fill: "forwards" },
-        );
-        contact = setTimeout(() => sounds.insert(), 600);
-        animation.onfinish = () => {
-          thunk = true;
-          setTimeout(() => (thunk = false), 700);
-          inserting = null;
-          onPlayDisc(ins.disc);
-        };
-      },
-      returning ? 560 : 0,
-    );
-    return () => {
-      clearTimeout(start);
-      clearTimeout(contact);
-      animation?.cancel();
-    };
-  });
-
-  /** TV center in the stage, from its 3D position (camera at z 900, perspective 960) */
-  const TV_SCREEN_Y = -59;
-  /** zoom that makes the TV fill the screen */
-  const TV_ZOOM = 4.6;
-
-  const STAGE_WIDTH = 1920;
-  const STAGE_HEIGHT = 1080;
-  const PERSPECTIVE = STAGE_WIDTH / 2;
-
-  // room in CSS px: +x right, +y down, +z towards the viewer; camera at z = 900 looking at -z
-  const HALF_WIDTH = 1400;
-  const BACK_Z = -1400;
-  const FRONT_Z = 1400;
-  const FLOOR_Y = 460;
-  const CEILING_Y = -700;
-  const CAMERA_Z = 900;
-  const WALL_HEIGHT = FLOOR_Y - CEILING_Y;
-  const WALL_CENTER_Y = (FLOOR_Y + CEILING_Y) / 2;
-  const ROOM_DEPTH = FRONT_Z - BACK_Z;
-  const STAND_TOP = 210;
-  const STAND_FRONT_Z = BACK_Z + 300;
-  /** the table top: on the front's thick edge, which sits on top of the cabinet */
-  const LIP = 22;
-  const TABLE_Y = STAND_TOP - LIP;
-  const CONSOLE_X = 590;
-  const CONSOLE_W = 250;
-  const CONSOLE_H = 380;
-
-  const DISC_COLORS = [
-    "#e5484d",
-    "#3e63dd",
-    "#30a46c",
-    "#f76b15",
-    "#0090ff",
-    "#8e4ec6",
-    "#ffc53d",
-    "#12a594",
-    "#d6409f",
-    "#6e56cf",
-    "#e54666",
-    "#46a758",
-    "#ab4aba",
-    "#ffb224",
-    "#00a2c7",
-    "#978365",
-  ];
-
-  let container: HTMLDivElement | undefined = $state();
-  let scale = $state(1);
-
-  $effect(() => {
-    if (!container) return;
-    const observer = new ResizeObserver(([entry]) => {
-      const { width, height } = entry!.contentRect;
-      scale = Math.max(width / STAGE_WIDTH, height / STAGE_HEIGHT);
-    });
-    observer.observe(container);
-    return () => observer.disconnect();
-  });
-
-  /** Chrome drops big 3D layers that reach behind the camera, so surfaces are split in tiles. */
-  const TILE = 400;
-  function tiles(width: number, height: number) {
-    const columns = Math.ceil(width / TILE);
-    const rows = Math.ceil(height / TILE);
-    const list: { key: string; x: number; y: number; w: number; h: number }[] = [];
-    for (let row = 0; row < rows; row++) {
-      for (let col = 0; col < columns; col++) {
-        list.push({
-          key: `${col}-${row}`,
-          x: (col * width) / columns,
-          y: (row * height) / rows,
-          w: width / columns,
-          h: height / rows,
-        });
-      }
-    }
-    return list;
-  }
-
-  const surfaces = [
-    { name: "back", width: HALF_WIDTH * 2, height: WALL_HEIGHT, transform: `translate3d(0px, ${WALL_CENTER_Y}px, ${BACK_Z}px)` },
-    { name: "left", width: ROOM_DEPTH, height: WALL_HEIGHT, transform: `translate3d(${-HALF_WIDTH}px, ${WALL_CENTER_Y}px, 0px) rotateY(90deg)` },
-    { name: "right", width: ROOM_DEPTH, height: WALL_HEIGHT, transform: `translate3d(${HALF_WIDTH}px, ${WALL_CENTER_Y}px, 0px) rotateY(-90deg)` },
-    { name: "floor", width: HALF_WIDTH * 2, height: ROOM_DEPTH, transform: `translate3d(0px, ${FLOOR_Y}px, 0px) rotateX(90deg)` },
-    { name: "ceiling", width: HALF_WIDTH * 2, height: ROOM_DEPTH, transform: `translate3d(0px, ${CEILING_Y}px, 0px) rotateX(-90deg)` },
-  ];
-
-  /** On a wall, in the wall's own coordinates; `offset` is towards the room. */
-  function onWall(x: number, y: number, offset: number) {
-    return `translate3d(${x}px, ${y}px, ${offset}px) translate(-50%, -50%)`;
-  }
-
-  function place(x: number, y: number, z: number, rotation = "") {
-    return `translate3d(${x}px, ${y}px, ${z}px) ${rotation} translate(-50%, -50%)`;
-  }
 </script>
 
-<svelte:window onpointermove={onLookMove} onpointerup={onPointerUp} />
+<svelte:window onpointermove={onPointerMove} onpointerup={onPointerUp} />
 
 <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
 <div
-  class="room-wallpaper"
-  class:room-looking={!!looking?.moved}
+  class="room"
   class:room-thunk={thunk}
-  bind:this={container}
+  onpointerdown={onRoomDown}
   onwheel={onWheel}
-  onpointerdown={(e) => {
-    pressAt = e.button === 0 && e.isTrusted ? { x: e.clientX, y: e.clientY, t: e.timeStamp } : null;
-    if (e.button !== 0) return;
-    // the 3D hit test can miss the discs on some PCs: look for one under the pointer by its box
-    const hit = discAt(e.clientX, e.clientY);
-    if (hit) {
-      grabDisc(e, hit);
-      return;
-    }
-    looking = { x: e.clientX, y: e.clientY, moved: false };
-  }}
-  onclick={(e) => {
-    // only a real, quick, still click: not a drag, a double click or a synthetic click
-    const press = pressAt;
-    pressAt = null;
-    if (!press || !e.isTrusted || e.detail !== 1) return;
-    if (Math.hypot(e.clientX - press.x, e.clientY - press.y) > 6 || e.timeStamp - press.t > 600) return;
-    onBackground();
-  }}
 >
-  <div
-    class="zoom"
-    class:zoomed
-    style:transform-origin={`50% calc(50% + ${TV_SCREEN_Y * scale}px)`}
-    style:--tv-zoom={TV_ZOOM}
-  >
-  <div
-    class="stage"
-    style:width={STAGE_WIDTH + "px"}
-    style:height={STAGE_HEIGHT + "px"}
-    style:transform={`translate(-50%, -50%) scale(${scale})`}
-    style:perspective={PERSPECTIVE + "px"}
-  >
-    <div
-      class="world"
-      class:world-returning={returning}
-      style:transform={`translateZ(${PERSPECTIVE}px) rotateX(${pitch}deg) rotateY(${yaw}deg) translate3d(${-cameraX}px, 0px, ${-cameraZ}px)`}
-    >
-      {#each surfaces as surface (surface.name)}
-        <div class="surface" style:transform={surface.transform}>
-          {#each tiles(surface.width, surface.height) as tile (tile.key)}
-            <div
-              class="plane tile {surface.name}"
-              style:width={tile.w + 1 + "px"}
-              style:height={tile.h + 1 + "px"}
-              style:transform={`translate3d(${tile.x - surface.width / 2}px, ${tile.y - surface.height / 2}px, 0px)`}
-              style:background-size={`${surface.width}px ${surface.height}px`}
-              style:background-position={`${-tile.x}px ${-tile.y}px`}
-            ></div>
-          {/each}
-          {#if surface.name === "back"}
+  <div class="room-zoom" class:room-zoomed={zoomed} style:transform={zoomTransform}>
+    {#each VIEWS as wall (wall)}
+      {#if wall === view || wall === leaving}
+        <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
+        <div
+          class="wall"
+          class:wall-active={wall === view}
+          class:wall-from-left={wall === view && leaving !== null && VIEWS.indexOf(leaving) < VIEWS.indexOf(wall)}
+          class:wall-from-right={wall === view && leaving !== null && VIEWS.indexOf(leaving) > VIEWS.indexOf(wall)}
+          class:wall-leaving={wall === leaving}
+          style:--leave-dir={wall === leaving ? side(wall) : 0}
+          onclick={onRoomClick}
+        >
+          <img
+            class="wall-picture"
+            src={`./room/room-${wall}.jpg`}
+            alt=""
+            draggable="false"
+            style:left={px(fit.x)}
+            style:top={px(fit.y)}
+            style:width={px(ROOM_IMAGE.width * fit.scale)}
+            style:height={px(ROOM_IMAGE.height * fit.scale)}
+          />
+
+          {#if wall === "front"}
+            <!-- the TV's screen: the console's standby picture, click to turn it on -->
             <button
-              class="plane tv"
-              style:transform={onWall(0, -140 - WALL_CENTER_Y, 20)}
-              onclick={(e) => {
-                e.stopPropagation();
-                turnOn();
-              }}
+              class="tv-screen"
+              style:left={px(tvRect.left)}
+              style:top={px(tvRect.top)}
+              style:width={px(tvRect.width)}
+              style:height={px(tvRect.height)}
+              style:--tv-size={px(tvRect.width / 30)}
+              onclick={turnOn}
             >
-              <div class="tv-screen">
-                <span class="tv-title">{tvTitle}</span>
-                <span class="tv-hint">{tvHint}</span>
-              </div>
+              <span class="tv-title">{tvTitle}</span>
+              <span class="tv-hint">{tvHint}</span>
             </button>
-          {:else if surface.name === "left"}
-            <div class="plane shelf" style:transform={onWall(150, -80 - WALL_CENTER_Y, 30)}>
-              <div class="panel-title shelf-title">
-                {#if shelfPages > 1}
-                  <button class="shelf-arrow" onclick={(e) => flipShelf(e, -1)} aria-label="Previous shelf">‹</button>
-                {/if}
-                <span>Game Shelf</span>
-                {#if shelfPages > 1}
-                  <span class="shelf-page">{page + 1} / {shelfPages}</span>
-                  <button class="shelf-arrow" onclick={(e) => flipShelf(e, 1)} aria-label="Next shelf">›</button>
-                {/if}
+            {@const c = box(ROOM_MAP.front.console)}
+            <div
+              class="console-spot"
+              class:console-target={!!disc || !!inserting}
+              class:console-over={disc?.overConsole}
+              class:console-thunk={thunk}
+              bind:this={consoleEl}
+              style:left={px(c.left)}
+              style:top={px(c.top)}
+              style:width={px(c.width)}
+              style:height={px(c.height)}
+            ></div>
+          {:else if wall === "left"}
+            {#each ROOM_MAP.left.slots as slot, i (i)}
+              {@const item = shelfDiscs[i]}
+              {#if item}
+                {@const b = box(quadBox(slot))}
+                <!-- svelte-ignore a11y_no_static_element_interactions -->
+                <div
+                  class="game-case"
+                  class:case-taken={disc?.disc.id === item.id || inserting?.disc.id === item.id}
+                  data-disc-id={item.id}
+                  title={item.title}
+                  style:left={px(b.left)}
+                  style:top={px(b.top)}
+                  style:width={px(b.width)}
+                  style:height={px(b.height)}
+                  onpointerdown={(e) => grabDisc(e, item)}
+                  oncontextmenu={(e) => {
+                    e.stopPropagation();
+                    onDiscMenu(e, item);
+                  }}
+                >
+                  <GameCover disc={item} showTitle={false} />
+                </div>
+              {/if}
+            {/each}
+            {#if shelfPages > 1 && shelfArrows}
+              <div
+                class="shelf-pager"
+                style:left={px(shelfArrows.left)}
+                style:top={px(shelfArrows.top)}
+                style:width={px(shelfArrows.width)}
+                style:height={px(shelfArrows.height)}
+              >
+                <button class="shelf-arrow" onclick={(e) => flipShelf(e, -1)} aria-label="Previous shelf">‹</button>
+                <span class="shelf-page">{page + 1} / {shelfPages}</span>
+                <button class="shelf-arrow" onclick={(e) => flipShelf(e, 1)} aria-label="Next shelf">›</button>
               </div>
-              <div class="shelf-grid">
-                <!-- the real games first (drag one into the console), empty slots after -->
-                {#each shelfDiscs as item (item.id)}
-                  <div
-                    class="disc disc-real"
-                    class:disc-taken={disc?.disc.id === item.id}
-                    role="button"
-                    tabindex="-1"
-                    aria-label={item.title}
-                    data-disc-id={item.id}
-                    onpointerdown={(e) => grabDisc(e, item)}
-                    oncontextmenu={(e) => {
-                      e.stopPropagation();
-                      onDiscMenu(e, item);
-                    }}
-                  >
-                    <DiscFace cover={item.cover} iconPath={item.iconPath} iconUmid={item.iconUmid} />
-                  </div>
-                {/each}
-                {#each DISC_COLORS.slice(shelfDiscs.length) as color, i (i)}
-                  <div class="disc">
-                    <div class="disc-label" style:background={color}></div>
-                    <div class="disc-hole"></div>
-                  </div>
-                {/each}
-              </div>
-            </div>
-          {:else if surface.name === "right"}
-            <button
-              class="plane maker"
+            {/if}
+          {:else}
+            {@const m = box(ROOM_MAP.right.maker)}
+            <div
+              class="maker-spot"
               class:maker-over={overMaker}
               class:maker-burning={!!burning}
               bind:this={makerEl}
-              style:transform={onWall(-820, -20 - WALL_CENTER_Y, 30)}
-              onclick={(e) => e.stopPropagation()}
+              style:left={px(m.left)}
+              style:top={px(m.top)}
+              style:width={px(m.width)}
+              style:height={px(m.height)}
             >
-              <div class="maker-top">
-                <span class="maker-name">DISC MAKER</span>
-                <span class="maker-leds">
-                  <i class="led led-power"></i>
-                  <i class="led led-busy"></i>
-                </span>
-              </div>
-              <div class="maker-window">
-                <div class="maker-platter">
-                  <div class="maker-blank"></div>
-                  <div class="maker-hub"></div>
-                </div>
-                <div class="maker-arm"><div class="maker-laser"></div></div>
-                <div class="maker-glass"></div>
-              </div>
-              <div class="maker-progress"><div class="maker-progress-fill"></div></div>
-              <div class="maker-status">{burning ? `Making ${burning}…` : "Drop a file here to make a disc"}</div>
-              <div class="maker-slot"></div>
-            </button>
-            <div class="plane sorter" class:sorter-open={!!sorterDrawer} style:transform={onWall(250, -60 - WALL_CENTER_Y, 30)}>
-              <div class="panel-title">File Sorter</div>
-              <div class="sorter-drawers">
-                {#each DRAWERS as drawer (drawer)}
-                  <button
-                    class="drawer"
-                    class:drawer-out={sorterDrawer === drawer}
-                    onclick={(e) => openDrawer(e, drawer)}
-                  >
-                    <span class="drawer-label">{drawerLabel(drawer)}</span>
-                    <span class="handle"></span>
-                  </button>
-                {/each}
-              </div>
+              <span class="maker-status">
+                {burning ? `Making ${burning}…` : "Drop a file here to make a disc"}
+              </span>
             </div>
+            {#each DRAWERS as drawer, i (drawer)}
+              {@const d = ROOM_MAP.right.drawers[i]}
+              {@const l = ROOM_MAP.right.labels[i]}
+              {#if d && l}
+                {@const db = box(d)}
+                {@const lb = box(l)}
+                <button
+                  class="drawer-spot"
+                  class:drawer-open={sorterDrawer === drawer}
+                  style:left={px(db.left)}
+                  style:top={px(db.top)}
+                  style:width={px(db.width)}
+                  style:height={px(db.height)}
+                  onclick={(e) => openDrawer(e, drawer)}
+                  aria-label={drawerLabel(drawer)}
+                ></button>
+                <span
+                  class="drawer-label"
+                  style:left={px(lb.left)}
+                  style:top={px(lb.top)}
+                  style:width={px(lb.width)}
+                  style:height={px(lb.height)}
+                  style:font-size={px(lb.height * 0.5)}
+                >
+                  {drawerLabel(drawer)}
+                </span>
+              {/if}
+            {/each}
           {/if}
         </div>
-      {/each}
-
-      <!-- TV stand (a walnut media console) and the console -->
-      <div
-        class="plane stand-glow"
-        style:transform={place(0, FLOOR_Y - 1, STAND_FRONT_Z - 120, "rotateX(90deg)")}
-      ></div>
-      <div
-        class="plane stand-front"
-        style:height={FLOOR_Y - STAND_TOP + "px"}
-        style:transform={place(0, (FLOOR_Y + STAND_TOP) / 2, STAND_FRONT_Z)}
-      >
-        <div class="stand-door">
-          <span class="stand-handle"></span>
-        </div>
-        <div class="stand-open">
-          <div class="stand-shelf"></div>
-          <div class="stand-led"></div>
-        </div>
-        <div class="stand-door">
-          <span class="stand-handle"></span>
-        </div>
-        <!-- the table top's thick front edge -->
-        <div class="stand-lip"></div>
-        <!-- the ends fold back from the front's edges, so they always meet it -->
-        <div class="stand-end stand-end-left"></div>
-        <div class="stand-end stand-end-right"></div>
-      </div>
-      <div class="plane stand-top" style:transform={place(0, TABLE_Y, STAND_FRONT_Z - 150, "rotateX(90deg)")}>
-        <div class="console-reflection"></div>
-      </div>
-      <div
-        class="plane console"
-        class:console-thunk={thunk}
-        class:console-target={!!disc || !!inserting}
-        class:console-over={disc?.overConsole}
-        bind:this={consoleEl}
-        style:transform={place(CONSOLE_X, TABLE_Y - CONSOLE_H / 2, STAND_FRONT_Z - 60)}
-      >
-        <svg viewBox="0 0 180 400" width={CONSOLE_W} height={CONSOLE_H} preserveAspectRatio="none" aria-hidden="true">
-          <!-- no gradients or filters by id: those references don't resolve in the widget -->
-          <!-- black core -->
-          <rect x="60" y="30" width="60" height="358" rx="10" fill="#14161c" />
-          <rect x="60" y="30" width="60" height="120" rx="10" fill="#262a34" opacity="0.6" />
-          <!-- white wings that curve out at the top -->
-          <path d="M64 4 C 34 12 10 52 6 118 L 4 360 C 4 380 12 392 30 392 L 64 392 Z" fill="#eef1f5" />
-          <path d="M116 4 C 146 12 170 52 174 118 L 176 360 C 176 380 168 392 150 392 L 116 392 Z" fill="#f7f8fa" />
-          <path d="M64 4 C 34 12 10 52 6 118" stroke="#ffffff" stroke-width="1.5" fill="none" />
-          <!-- the blue light along both sides of the core (a glow made of wider, fainter strips) -->
-          <g class="console-lights">
-            <rect x="61" y="46" width="12" height="328" rx="6" opacity="0.18" />
-            <rect x="107" y="46" width="12" height="328" rx="6" opacity="0.18" />
-            <rect x="63.5" y="48" width="7" height="324" rx="3.5" opacity="0.35" />
-            <rect x="109.5" y="48" width="7" height="324" rx="3.5" opacity="0.35" />
-            <rect x="66" y="50" width="2" height="320" rx="1" />
-            <rect x="112" y="50" width="2" height="320" rx="1" />
-          </g>
-          <!-- disc slot, buttons and ports on the core -->
-          <rect class="console-slot" x="72" y="96" width="36" height="3" rx="1.5" />
-          <circle cx="90" cy="76" r="2.4" fill="#2c3040" />
-          <circle cx="90" cy="112" r="2.4" fill="#2c3040" />
-          <rect x="80" y="300" width="9" height="5" rx="1" fill="#000" />
-          <rect x="92" y="300" width="9" height="5" rx="1" fill="#000" />
-          <!-- stand -->
-          <ellipse cx="90" cy="396" rx="40" ry="4" fill="#0b0c10" />
-        </svg>
-      </div>
-
-    </div>
+      {/if}
+    {/each}
   </div>
-</div>
+
+  <!-- soft film look: darker corners -->
+  <div class="vignette"></div>
+
+  {#if !zoomed && !sorterDrawer}
+    {#if VIEWS.indexOf(view) > 0}
+      <button
+        class="turn turn-left"
+        onclick={(e) => {
+          e.stopPropagation();
+          turnBy(-1);
+        }}
+        aria-label="Turn left"
+      >‹</button>
+    {/if}
+    {#if VIEWS.indexOf(view) < VIEWS.length - 1}
+      <button
+        class="turn turn-right"
+        onclick={(e) => {
+          e.stopPropagation();
+          turnBy(1);
+        }}
+        aria-label="Turn right"
+      >›</button>
+    {/if}
+  {/if}
 
   <!-- the open drawer of the file sorter -->
   {#if sorterDrawer}
@@ -880,7 +783,7 @@
   {/if}
 
   <!-- the disc being carried to the console -->
-  {#if disc}
+  {#if disc && Math.hypot(disc.x - grabbedAt.x, disc.y - grabbedAt.y) > DRAG_THRESHOLD}
     <div class="carried-disc" class:carried-over={disc.overConsole} style:left={disc.x + "px"} style:top={disc.y + "px"}>
       <DiscFace cover={disc.disc.cover} iconPath={disc.disc.iconPath} iconUmid={disc.disc.iconUmid} spinning />
       <span class="carried-title">{disc.disc.title}</span>
@@ -889,48 +792,358 @@
 </div>
 
 <style>
-  .room-wallpaper {
+  /* the widget's reset makes every element inline: the room's pieces are blocks */
+  .room,
+  .room-zoom,
+  .wall,
+  .wall-picture,
+  .tv-screen,
+  .console-spot,
+  .game-case,
+  .maker-spot,
+  .drawer-spot,
+  .vignette,
+  .turn {
+    display: block;
+  }
+
+  .room {
     position: absolute;
     inset: 0;
     overflow: hidden;
-    /* matches the ceiling, so tiles Chrome skips right above the camera don't show as holes */
-    background: linear-gradient(180deg, #232733 0%, #13151b 45%, #2a2219 100%);
+    background: #07080b;
   }
 
-  .room-looking {
-    cursor: grabbing;
+  .room-zoom {
+    position: absolute;
+    inset: 0;
+    transform-origin: 0 0;
+    transition: transform 0.65s cubic-bezier(0.65, 0, 0.35, 1);
   }
 
-  .world-returning {
-    transition: transform 0.5s cubic-bezier(0.65, 0, 0.35, 1);
+  .wall {
+    position: absolute;
+    inset: 0;
+    animation: wall-in 0.65s cubic-bezier(0.4, 0, 0.2, 1);
   }
 
-  .disc-real {
-    background: none;
-    cursor: grab;
-    transition: transform 0.15s ease;
+  .wall-from-left {
+    --from: 7%;
   }
 
-  .disc-real:hover {
-    transform: translateZ(20px) scale(1.06);
+  .wall-from-right {
+    --from: -7%;
   }
 
-  .disc-taken {
-    opacity: 0.25;
+  .wall-leaving {
+    pointer-events: none;
+    animation: wall-out 0.65s cubic-bezier(0.4, 0, 0.2, 1) forwards;
   }
 
-  .disc-real :global(.cr-disc-face) {
-    width: 100%;
-    height: 100%;
+  @keyframes wall-in {
+    from {
+      opacity: 0;
+      transform: translateX(var(--from, 0)) scale(1.04);
+      filter: blur(6px);
+    }
   }
 
-  /* the console glows while a disc is carried, brighter when it would go in */
+  @keyframes wall-out {
+    to {
+      opacity: 0;
+      transform: translateX(calc(var(--leave-dir) * -7%)) scale(1.04);
+      filter: blur(6px);
+    }
+  }
+
+  .wall-picture {
+    position: absolute;
+    max-width: none;
+    max-height: none;
+    user-select: none;
+    pointer-events: none;
+  }
+
+  /* ─── front wall ─── */
+  .tv-screen {
+    position: absolute;
+    border: none;
+    padding: 0;
+    cursor: pointer;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: calc(var(--tv-size) * 0.8);
+    background:
+      radial-gradient(120% 90% at 50% 40%, rgb(40 70 140 / 0.55), transparent 70%),
+      linear-gradient(180deg, #0b1630 0%, #060a18 100%);
+    box-shadow:
+      0 0 calc(var(--tv-size) * 4) rgb(80 130 255 / 0.25),
+      inset 0 0 calc(var(--tv-size) * 3) rgb(0 0 0 / 0.6);
+    transition:
+      box-shadow 0.3s ease,
+      filter 0.3s ease;
+  }
+
+  .tv-screen:hover {
+    filter: brightness(1.25);
+    box-shadow:
+      0 0 calc(var(--tv-size) * 6) rgb(110 160 255 / 0.45),
+      inset 0 0 calc(var(--tv-size) * 3) rgb(0 0 0 / 0.5);
+  }
+
+  .tv-title {
+    display: block;
+    font-size: calc(var(--tv-size) * 1.6);
+    font-weight: 300;
+    letter-spacing: 0.4em;
+    color: rgb(220 230 255 / 0.85);
+    text-shadow: 0 0 calc(var(--tv-size) * 1.2) rgb(120 160 255 / 0.6);
+  }
+
+  .tv-hint {
+    display: block;
+    font-size: calc(var(--tv-size) * 0.7);
+    padding: calc(var(--tv-size) * 0.25) calc(var(--tv-size) * 0.8);
+    border-radius: 999px;
+    color: rgb(200 210 235 / 0.75);
+    background: rgb(255 255 255 / 0.07);
+    animation: hint-breathe 2.6s ease-in-out infinite alternate;
+  }
+
+  @keyframes hint-breathe {
+    from {
+      opacity: 0.55;
+    }
+    to {
+      opacity: 1;
+    }
+  }
+
+  .console-spot {
+    position: absolute;
+    pointer-events: none;
+    border-radius: 12%;
+    transition: box-shadow 0.25s ease;
+  }
+
   .console-target {
-    filter: drop-shadow(0 0 30px rgb(120 170 255 / 0.55));
+    box-shadow: 0 0 40px 6px rgb(110 160 255 / 0.45);
   }
 
   .console-over {
-    filter: drop-shadow(0 0 60px rgb(150 200 255 / 0.95));
+    box-shadow: 0 0 70px 14px rgb(140 190 255 / 0.85);
+  }
+
+  .console-thunk {
+    animation: console-flash 0.7s ease-out;
+  }
+
+  @keyframes console-flash {
+    from {
+      box-shadow: 0 0 90px 24px rgb(150 200 255 / 1);
+    }
+  }
+
+  /* ─── left wall: the game cases on the shelves ─── */
+  .game-case {
+    position: absolute;
+    cursor: grab;
+    border-radius: 3px;
+    overflow: hidden;
+    background: #111;
+    box-shadow:
+      0 6px 14px rgb(0 0 0 / 0.65),
+      inset 0 0 0 1px rgb(255 255 255 / 0.08);
+    transform-origin: 50% 100%;
+    transition:
+      transform 0.18s ease,
+      box-shadow 0.18s ease;
+  }
+
+  /* a thin plastic spine shine, like a real case */
+  .game-case::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(100deg, rgb(255 255 255 / 0.14) 0%, transparent 18%, transparent 80%, rgb(0 0 0 / 0.25));
+    pointer-events: none;
+  }
+
+  .game-case:hover {
+    transform: translateY(-6%) scale(1.06);
+    box-shadow:
+      0 14px 24px rgb(0 0 0 / 0.7),
+      0 0 24px rgb(255 190 120 / 0.35);
+  }
+
+  .game-case :global(img),
+  .game-case :global(.ch-cover-generated) {
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  .case-taken {
+    opacity: 0.2;
+  }
+
+  .shelf-pager {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+    pointer-events: none;
+  }
+
+  .shelf-arrow {
+    display: block;
+    pointer-events: auto;
+    border: none;
+    width: 42px;
+    height: 42px;
+    border-radius: 50%;
+    font-size: 26px;
+    line-height: 1;
+    color: #f4e7d6;
+    background: rgb(0 0 0 / 0.45);
+    cursor: pointer;
+  }
+
+  .shelf-arrow:hover {
+    background: rgb(0 0 0 / 0.7);
+  }
+
+  .shelf-page {
+    font-size: 15px;
+    color: rgb(244 231 214 / 0.8);
+    text-shadow: 0 1px 4px black;
+  }
+
+  /* ─── right wall: disc maker and file sorter ─── */
+  .maker-spot {
+    position: absolute;
+    border-radius: 10px;
+    transition: box-shadow 0.25s ease;
+  }
+
+  .maker-over {
+    box-shadow:
+      0 0 60px 12px rgb(130 180 255 / 0.7),
+      inset 0 0 40px rgb(130 180 255 / 0.35);
+  }
+
+  .maker-burning {
+    animation: maker-burn 0.9s ease-in-out infinite alternate;
+  }
+
+  @keyframes maker-burn {
+    from {
+      box-shadow: 0 0 20px 4px rgb(255 120 80 / 0.4);
+    }
+    to {
+      box-shadow: 0 0 60px 14px rgb(130 180 255 / 0.7);
+    }
+  }
+
+  .maker-status {
+    position: absolute;
+    left: 50%;
+    top: -34px;
+    transform: translateX(-50%);
+    white-space: nowrap;
+    font-size: 14px;
+    padding: 5px 14px;
+    border-radius: 999px;
+    color: white;
+    background: rgb(0 0 0 / 0.55);
+    opacity: 0;
+    transition: opacity 0.2s ease;
+  }
+
+  .maker-spot:hover .maker-status,
+  .maker-over .maker-status,
+  .maker-burning .maker-status {
+    opacity: 1;
+  }
+
+  .drawer-spot {
+    position: absolute;
+    border: none;
+    padding: 0;
+    background: transparent;
+    border-radius: 4px;
+    cursor: pointer;
+    transition:
+      background 0.15s ease,
+      box-shadow 0.15s ease;
+  }
+
+  .drawer-spot:hover,
+  .drawer-open {
+    background: rgb(255 220 170 / 0.08);
+    box-shadow: inset 0 0 0 1px rgb(255 220 170 / 0.25);
+  }
+
+  .drawer-label {
+    position: absolute;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: #2b1d0c;
+    text-transform: uppercase;
+    overflow: hidden;
+    white-space: nowrap;
+  }
+
+  /* ─── whole room ─── */
+  .vignette {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    background: radial-gradient(ellipse at 50% 50%, transparent 55%, rgb(0 0 0 / 0.55) 100%);
+  }
+
+  .turn {
+    position: absolute;
+    top: 50%;
+    width: 56px;
+    height: 120px;
+    transform: translateY(-50%);
+    border: none;
+    font-size: 44px;
+    color: rgb(255 255 255 / 0.7);
+    background: transparent;
+    opacity: 0.35;
+    cursor: pointer;
+    transition:
+      opacity 0.2s ease,
+      background 0.2s ease;
+  }
+
+  .turn:hover {
+    opacity: 1;
+    background: rgb(0 0 0 / 0.3);
+  }
+
+  .turn-left {
+    left: 0;
+    border-radius: 0 16px 16px 0;
+  }
+
+  .turn-right {
+    right: 0;
+    border-radius: 16px 0 0 16px;
+  }
+
+  .carried-title {
+    display: block;
   }
 
   .carried-disc {
@@ -975,25 +1188,6 @@
     }
   }
 
-  .console-thunk .console-lights {
-    animation: console-flash 0.7s ease-out;
-  }
-
-  .console-thunk {
-    filter: drop-shadow(0 18px 24px rgb(0 0 0 / 0.55)) drop-shadow(0 0 30px rgb(110 170 255 / 0.9));
-  }
-
-  @keyframes console-flash {
-    0% {
-      opacity: 1;
-      filter: brightness(2.5);
-    }
-    100% {
-      opacity: 0.8;
-      filter: brightness(1);
-    }
-  }
-
   .carried-disc :global(.cr-disc-face) {
     width: 100%;
     height: 100%;
@@ -1016,446 +1210,10 @@
     text-shadow: 0 2px 8px rgb(0 0 0 / 0.8);
   }
 
-  .zoom {
-    position: absolute;
-    inset: 0;
-    transition: transform 0.7s cubic-bezier(0.65, 0, 0.35, 1);
-  }
-
-  .zoom.zoomed {
-    transform: scale(var(--tv-zoom));
-  }
-
-  .stage {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    transform-origin: center;
-  }
-
-  .world {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 0;
-    height: 0;
-    transform-style: preserve-3d;
-  }
-
-  /* the widget's reset makes every element inline, and transforms do nothing on inline boxes:
-     that hid the table top and the console */
-  .plane {
-    display: block;
-    position: absolute;
-    left: 0;
-    top: 0;
-  }
-
-  .surface {
-    position: absolute;
-    left: 0;
-    top: 0;
-    transform-style: preserve-3d;
-  }
-
-  .tile {
-    background-repeat: no-repeat;
-  }
-
-  .left,
-  .right {
-    background-image: radial-gradient(ellipse at 50% 35%, #3a4152 0%, #232733 60%, #161922 100%);
-  }
-
-  .back {
-    background-image: radial-gradient(ellipse at 50% 40%, #46506a 0%, #262b39 55%, #171a23 100%);
-  }
-
-  .floor {
-    background-image:
-      repeating-linear-gradient(90deg, rgb(255 255 255 / 0.04) 0 2px, transparent 2px 200px),
-      repeating-linear-gradient(0deg, rgb(255 255 255 / 0.04) 0 2px, transparent 2px 200px),
-      radial-gradient(ellipse at 50% 30%, #5a4a3b 0%, #3a3027 55%, #241e19 100%);
-  }
-
-  .ceiling {
-    background-image: radial-gradient(ellipse at 50% 50%, #2a2e3a 0%, #13151b 100%);
-  }
-
-  .tv {
-    width: 1000px;
-    height: 580px;
-    padding: 20px;
-    border: none;
-    border-radius: 18px;
-    background: #07080b;
-    box-shadow: 0 30px 80px rgb(0 0 0 / 0.6);
-    cursor: pointer;
-    font: inherit;
-    color: inherit;
-    transition: box-shadow 0.2s ease;
-  }
-
-  .tv:hover {
-    box-shadow:
-      0 30px 80px rgb(0 0 0 / 0.6),
-      0 0 60px rgb(120 160 255 / 0.35);
-  }
-
-  .tv-screen {
-    width: 100%;
-    height: 100%;
-    border-radius: 6px;
-    background: radial-gradient(ellipse at 50% 50%, #16203a 0%, #070a12 100%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 24px;
-  }
-
-  .tv-title {
-    font-size: 46px;
-    font-weight: 300;
-    letter-spacing: 0.3em;
-    text-transform: uppercase;
-    color: rgb(255 255 255 / 0.35);
-  }
-
-  .tv-hint {
-    animation: tv-breathe 2.4s ease-in-out infinite alternate;
-    font-size: 26px;
-    padding: 8px 22px;
-    border-radius: 999px;
-    color: rgb(255 255 255 / 0.7);
-    background: rgb(255 255 255 / 0.08);
-  }
-
-  /* walnut media console */
-  .stand-front {
-    transform-style: preserve-3d;
-    width: 1500px;
-    display: grid;
-    grid-template-columns: 1fr 1.1fr 1fr;
-    gap: 6px;
-    padding: 12px 12px 26px;
-    border-radius: 6px 6px 2px 2px;
-    background:
-      repeating-linear-gradient(
-        92deg,
-        rgb(255 255 255 / 0.025) 0 2px,
-        transparent 2px 11px,
-        rgb(0 0 0 / 0.06) 11px 13px,
-        transparent 13px 23px
-      ),
-      linear-gradient(180deg, #6b4a31 0%, #533824 55%, #3d2819 100%);
-    box-shadow:
-      inset 0 3px 0 rgb(255 220 180 / 0.18),
-      inset 0 -26px 0 #1a120c,
-      0 30px 60px rgb(0 0 0 / 0.5);
-  }
-
-  .stand-door {
-    position: relative;
-    border-radius: 4px;
-    /* fluted wood slats */
-    background:
-      repeating-linear-gradient(
-        90deg,
-        rgb(255 255 255 / 0.07) 0 3px,
-        rgb(0 0 0 / 0) 3px 15px,
-        rgb(0 0 0 / 0.28) 15px 18px
-      ),
-      linear-gradient(180deg, #7a5638 0%, #5c3f28 100%);
-    box-shadow:
-      inset 0 0 0 1px rgb(0 0 0 / 0.35),
-      inset 0 2px 0 rgb(255 230 200 / 0.15);
-  }
-
-  .stand-handle {
-    display: block;
-    position: absolute;
-    top: 50%;
-    width: 8px;
-    height: 70px;
-    border-radius: 4px;
-    transform: translateY(-50%);
-    background: linear-gradient(90deg, #8c6a2f, #f2d38c 45%, #a07a35);
-    box-shadow: 0 2px 6px rgb(0 0 0 / 0.5);
-  }
-
-  .stand-door:first-child .stand-handle {
-    right: 18px;
-  }
-
-  .stand-door:last-child .stand-handle {
-    left: 18px;
-  }
-
-  .stand-open {
-    position: relative;
-    border-radius: 4px;
-    overflow: hidden;
-    background: linear-gradient(180deg, #120c08 0%, #20160f 100%);
-    box-shadow: inset 0 14px 30px rgb(0 0 0 / 0.75);
-  }
-
-  .stand-shelf {
-    display: block;
-    position: absolute;
-    left: 0;
-    right: 0;
-    top: 50%;
-    height: 8px;
-    background: linear-gradient(180deg, #6b4a31, #3d2819);
-    box-shadow: 0 6px 12px rgb(0 0 0 / 0.6);
-  }
-
-  .stand-led {
-    display: block;
-    position: absolute;
-    left: 8%;
-    right: 8%;
-    top: 0;
-    height: 3px;
-    border-radius: 2px;
-    background: var(--system-accent-color, #4c8dff);
-    box-shadow:
-      0 0 14px 4px color-mix(in srgb, var(--system-accent-color, #4c8dff) 70%, transparent),
-      0 30px 60px 20px color-mix(in srgb, var(--system-accent-color, #4c8dff) 18%, transparent);
-  }
-
-  /* rotated planes: turned around their own top-left corner, so place() centers them where asked */
-  .stand-top,
-  .stand-glow,
-  .stand-lip {
-    display: block;
-    position: absolute;
-    left: -14px;
-    right: -14px;
-    top: -22px;
-    height: 22px;
-    border-radius: 6px 6px 2px 2px;
-    background:
-      linear-gradient(180deg, rgb(255 230 200 / 0.35) 0, transparent 4px),
-      repeating-linear-gradient(90deg, rgb(255 255 255 / 0.04) 0 3px, transparent 3px 19px),
-      linear-gradient(180deg, #8a6444 0%, #6b4a31 100%);
-    box-shadow: 0 4px 8px rgb(0 0 0 / 0.45);
-  }
-
-  .stand-end {
-    display: block;
-    position: absolute;
-    top: 0;
-    width: 300px;
-    height: 100%;
-    background: linear-gradient(90deg, #4f3522 0%, #3d2819 100%);
-    box-shadow: inset 0 -26px 0 #150e09;
-    backface-visibility: visible;
-  }
-
-  .stand-end-left {
-    left: 0;
-    transform-origin: left center;
-    transform: rotateY(90deg);
-  }
-
-  .stand-end-right {
-    right: 0;
-    transform-origin: right center;
-    transform: rotateY(-90deg);
-  }
-
-  .stand-top {
-    width: 1528px;
-    height: 300px;
-    border-radius: 6px;
-    background:
-      repeating-linear-gradient(
-        3deg,
-        rgb(255 255 255 / 0.03) 0 2px,
-        transparent 2px 14px,
-        rgb(0 0 0 / 0.05) 14px 16px,
-        transparent 16px 30px
-      ),
-      linear-gradient(0deg, #7a5638 0%, #5f412a 100%);
-    box-shadow:
-      inset 0 -4px 0 rgb(255 225 190 / 0.35),
-      inset 0 0 40px rgb(0 0 0 / 0.35);
-  }
-
-  /* the console's light on the table top */
-  .console-reflection {
-    display: block;
-    position: absolute;
-    left: calc(50% + 590px - 150px);
-    bottom: 40px;
-    width: 300px;
-    height: 120px;
-    border-radius: 50%;
-    background: radial-gradient(closest-side, rgb(255 255 255 / 0.22), rgb(120 170 255 / 0.12) 50%, transparent);
-  }
-
-  /* glow on the floor under the floating console */
-  .stand-glow {
-    width: 1700px;
-    height: 420px;
-    border-radius: 50%;
-    background: radial-gradient(
-      closest-side,
-      color-mix(in srgb, var(--system-accent-color, #4c8dff) 22%, transparent),
-      transparent
-    );
-    pointer-events: none;
-  }
-
-  .console {
-    filter: drop-shadow(0 18px 24px rgb(0 0 0 / 0.55));
-  }
-
-  .console svg {
-    display: block;
-    /* the reset stretches every svg to its parent's width */
-    width: 250px;
-    height: 380px;
-    overflow: visible;
-  }
-
-  .console-lights {
-    fill: var(--system-accent-color, #4c8dff);
-    animation: console-breathe 3s ease-in-out infinite alternate;
-  }
-
-  .console-target .console-lights,
-  .console-over .console-lights {
-    animation-duration: 0.6s;
-  }
-
-  @keyframes console-breathe {
-    from {
-      opacity: 0.55;
-    }
-    to {
-      opacity: 1;
-    }
-  }
-
-  .console-slot {
-    fill: #000;
-  }
-
-  .panel-title {
-    font-size: 34px;
-    font-weight: 600;
-    color: #e9ecf3;
-    text-align: center;
-    margin-bottom: 20px;
-  }
-
-  .shelf-title {
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    gap: 24px;
-  }
-
-  .shelf-page {
-    font-size: 24px;
-    opacity: 0.7;
-  }
-
-  .shelf-arrow {
-    border: none;
-    font: inherit;
-    font-size: 48px;
-    line-height: 1;
-    width: 72px;
-    height: 72px;
-    border-radius: 50%;
-    background: rgb(255 255 255 / 0.12);
-    color: #f1e6d8;
-    cursor: pointer;
-    transition:
-      background 0.15s ease,
-      transform 0.15s ease;
-  }
-
-  .shelf-arrow:hover {
-    background: rgb(255 255 255 / 0.28);
-    transform: translateZ(16px) scale(1.08);
-  }
-
-  .panel-title.dark {
-    color: #1a1d24;
-  }
-
-  .shelf {
-    width: 1560px;
-    padding: 30px 40px;
-    border-radius: 20px;
-    background: linear-gradient(180deg, #3b3027 0%, #2a221c 100%);
-  }
-
-  .shelf-grid {
-    display: grid;
-    grid-template-columns: repeat(8, 1fr);
-    gap: 24px 10px;
-  }
-
-  .disc {
-    position: relative;
-    width: 150px;
-    height: 150px;
-    margin: 0 auto;
-    border-radius: 50%;
-    background: conic-gradient(from 20deg, #cfd4dc, #a6d8ff, #ecd9ff, #cfd4dc, #ffe2bd, #bfffe8, #cfd4dc);
-    box-shadow: 0 6px 18px rgb(0 0 0 / 0.45);
-  }
-
-  .disc-label {
-    position: absolute;
-    inset: 22%;
-    border-radius: 50%;
-  }
-
-  .disc-hole {
-    position: absolute;
-    left: 50%;
-    top: 50%;
-    width: 11%;
-    height: 11%;
-    transform: translate(-50%, -50%);
-    border-radius: 50%;
-    background: #05060a;
-  }
-
-  .maker,
-  .drawer {
-    border: none;
-    font: inherit;
-    cursor: pointer;
-    transition:
-      transform 0.15s ease,
-      filter 0.15s ease;
-  }
-
-  .maker {
-    cursor: default;
-  }
-
-  .maker-over {
-    filter: brightness(1.12) drop-shadow(0 0 70px rgb(150 200 255 / 0.95));
-  }
-
   @keyframes maker-spin {
     to {
       transform: rotate(360deg);
     }
-  }
-
-  .drawer-out {
-    transform: translateZ(60px);
-    filter: brightness(1.35);
   }
 
   .sorter-pullout {
@@ -1491,7 +1249,7 @@
     font-size: 14px;
     padding: 8px 16px;
     border-radius: 12px 12px 0 0;
-    background: rgb(70 78 94 / 0.92);
+    background: rgb(42 30 20 / 0.94);
     color: #dfe4ec;
     cursor: pointer;
   }
@@ -1527,7 +1285,7 @@
   }
 
   .pullout-tab-active {
-    background: #5d6577;
+    background: #6b4a31;
     color: white;
     font-weight: 600;
   }
@@ -1551,8 +1309,8 @@
     /* the inside of a metal drawer, seen from above */
     background:
       linear-gradient(90deg, rgb(0 0 0 / 0.45), transparent 6%, transparent 94%, rgb(0 0 0 / 0.45)),
-      linear-gradient(180deg, #2b303b 0%, #3d4452 100%);
-    border: 10px solid #5d6577;
+      linear-gradient(180deg, #140e09 0%, #24180f 100%);
+    border: 10px solid #4a3322;
     border-bottom: none;
     box-shadow:
       0 -20px 60px rgb(0 0 0 / 0.55),
@@ -1671,268 +1429,5 @@
     width: 64px;
     height: 64px;
     filter: drop-shadow(0 6px 14px rgb(0 0 0 / 0.6));
-  }
-
-  .drawer:hover {
-    transform: translateZ(24px);
-    filter: brightness(1.2);
-  }
-
-  .drawer-label {
-    font-size: 30px;
-    font-weight: 600;
-    color: #eef1f6;
-  }
-
-  /* the disc maker: a brushed metal burner on a wall shelf */
-  .maker {
-    width: 520px;
-    padding: 26px 30px 34px;
-    border-radius: 34px;
-    background:
-      repeating-linear-gradient(90deg, rgb(255 255 255 / 0.05) 0 1px, transparent 1px 3px),
-      linear-gradient(160deg, #f4f5f8 0%, #c9ced8 55%, #aeb4c0 100%);
-    box-shadow:
-      inset 0 2px 0 rgb(255 255 255 / 0.9),
-      inset 0 -6px 14px rgb(0 0 0 / 0.18),
-      0 40px 60px rgb(0 0 0 / 0.45);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    gap: 18px;
-  }
-
-  /* wall shelf it sits on */
-  .maker::after {
-    content: "";
-    position: absolute;
-    left: -40px;
-    right: -40px;
-    bottom: -30px;
-    height: 22px;
-    border-radius: 6px;
-    background: linear-gradient(180deg, #6b4a31, #3d2819);
-    box-shadow: 0 16px 24px rgb(0 0 0 / 0.5);
-  }
-
-  .maker-top {
-    width: 100%;
-    display: flex;
-    justify-content: space-between;
-    align-items: center;
-  }
-
-  .maker-name {
-    font-size: 24px;
-    font-weight: 700;
-    letter-spacing: 0.35em;
-    color: rgb(30 34 44 / 0.55);
-    text-shadow: 0 1px 0 rgb(255 255 255 / 0.7);
-  }
-
-  .maker-leds {
-    display: flex;
-    gap: 12px;
-  }
-
-  .led {
-    width: 14px;
-    height: 14px;
-    border-radius: 50%;
-    background: #6b7280;
-    box-shadow: inset 0 1px 2px rgb(0 0 0 / 0.5);
-  }
-
-  .led-power {
-    background: #3ddc84;
-    box-shadow: 0 0 10px #3ddc84;
-  }
-
-  .maker-burning .led-busy {
-    background: #ff5a4f;
-    box-shadow: 0 0 12px #ff5a4f;
-    animation: led-blink 0.5s steps(2) infinite;
-  }
-
-  @keyframes led-blink {
-    50% {
-      opacity: 0.3;
-    }
-  }
-
-  .maker-window {
-    position: relative;
-    width: 330px;
-    height: 330px;
-    border-radius: 50%;
-    background: radial-gradient(circle, #20242d 0%, #0d0f14 70%);
-    box-shadow:
-      inset 0 8px 24px rgb(0 0 0 / 0.8),
-      0 0 0 8px #9aa1ae,
-      0 0 0 10px rgb(255 255 255 / 0.6);
-    display: flex;
-    align-items: center;
-    justify-content: center;
-    overflow: hidden;
-  }
-
-  .maker-platter {
-    position: relative;
-    width: 86%;
-    height: 86%;
-    display: flex;
-    align-items: center;
-    justify-content: center;
-  }
-
-  .maker-blank {
-    width: 100%;
-    height: 100%;
-    border-radius: 50%;
-    background:
-      radial-gradient(circle, transparent 15%, rgb(0 0 0 / 0.25) 15.5%, transparent 17%),
-      conic-gradient(from 20deg, #c9ced6, #f7e7ff, #c7f0ff, #fff6c9, #c9ced6, #f7e7ff, #c7f0ff, #c9ced6);
-    opacity: 0.85;
-    box-shadow: 0 0 0 2px rgb(255 255 255 / 0.15);
-  }
-
-  .maker-hub {
-    position: absolute;
-    width: 18%;
-    height: 18%;
-    border-radius: 50%;
-    background: radial-gradient(circle, #30343e 30%, #8a909c 32%, #5b616c 100%);
-  }
-
-  .maker-arm {
-    position: absolute;
-    right: 18px;
-    top: 24px;
-    width: 14px;
-    height: 150px;
-    border-radius: 7px;
-    background: linear-gradient(90deg, #8a909c, #e3e6ec, #8a909c);
-    transform-origin: 50% 8px;
-    transform: rotate(14deg);
-    transition: transform 0.6s ease;
-    box-shadow: 0 4px 10px rgb(0 0 0 / 0.6);
-  }
-
-  .maker-laser {
-    position: absolute;
-    bottom: -6px;
-    left: 50%;
-    width: 10px;
-    height: 10px;
-    border-radius: 50%;
-    transform: translateX(-50%);
-    background: #ff3b30;
-    opacity: 0;
-  }
-
-  .maker-glass {
-    position: absolute;
-    inset: 0;
-    border-radius: 50%;
-    background: linear-gradient(135deg, rgb(255 255 255 / 0.28) 0%, transparent 38%, transparent 70%, rgb(255 255 255 / 0.08));
-    pointer-events: none;
-  }
-
-  .maker-burning .maker-blank {
-    animation: maker-spin 0.6s linear infinite;
-  }
-
-  .maker-burning .maker-arm {
-    transform: rotate(32deg);
-  }
-
-  .maker-burning .maker-laser {
-    opacity: 1;
-    box-shadow: 0 0 16px 6px rgb(255 59 48 / 0.8);
-  }
-
-  .maker-progress {
-    width: 80%;
-    height: 8px;
-    border-radius: 4px;
-    background: rgb(0 0 0 / 0.18);
-    overflow: hidden;
-  }
-
-  .maker-progress-fill {
-    width: 0;
-    height: 100%;
-    border-radius: 4px;
-    background: linear-gradient(90deg, #4c8dff, #9b6bff);
-  }
-
-  .maker-burning .maker-progress-fill {
-    animation: maker-fill 1.3s ease-in-out forwards;
-  }
-
-  @keyframes maker-fill {
-    to {
-      width: 100%;
-    }
-  }
-
-  .maker-status {
-    font-size: 24px;
-    color: rgb(20 24 32 / 0.65);
-    max-width: 90%;
-    text-align: center;
-    overflow: hidden;
-    text-overflow: ellipsis;
-    white-space: nowrap;
-  }
-
-  .maker-slot {
-    width: 60%;
-    height: 8px;
-    border-radius: 4px;
-    background: #111318;
-    box-shadow:
-      inset 0 2px 3px rgb(0 0 0 / 0.9),
-      0 1px 0 rgb(255 255 255 / 0.7);
-  }
-
-  .sorter {
-    width: 760px;
-    padding: 30px;
-    border-radius: 20px;
-    background: linear-gradient(180deg, #4a5160 0%, #343a46 100%);
-  }
-
-  .sorter-drawers {
-    display: grid;
-    grid-template-columns: 1fr 1fr;
-    gap: 16px;
-  }
-
-  .drawer {
-    height: 110px;
-    border-radius: 10px;
-    background: linear-gradient(180deg, #5d6577 0%, #4b5262 100%);
-    display: flex;
-    flex-direction: column;
-    align-items: center;
-    justify-content: center;
-    gap: 12px;
-  }
-
-  .handle {
-    width: 90px;
-    height: 12px;
-    border-radius: 6px;
-    background: #c9ced8;
-  }
-
-  @keyframes tv-breathe {
-    from {
-      opacity: 0.55;
-    }
-    to {
-      opacity: 1;
-    }
   }
 </style>

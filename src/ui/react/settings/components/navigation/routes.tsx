@@ -11,6 +11,7 @@ export enum RoutePath {
   SettingsByApplication = "/specific_apps",
   DevTools = "/developer",
   Extras = "/extras",
+  Credits = "/credits",
 }
 
 export const RouteIcons: { [key in RoutePath]?: React.ReactNode } = {
@@ -23,4 +24,5 @@ export const RouteIcons: { [key in RoutePath]?: React.ReactNode } = {
   [RoutePath.Shortcuts]: <Icon iconName="MdLaunch" />,
   [RoutePath.Extras]: <Icon iconName="PiInfoFill" />,
   [RoutePath.DevTools]: <Icon iconName="PiCodeBold" />,
+  [RoutePath.Credits]: <Icon iconName="PiHeartFill" />,
 };

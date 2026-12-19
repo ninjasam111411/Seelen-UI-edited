@@ -1,0 +1,32 @@
+.credits {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.title {
+  font-size: 1.6rem;
+  font-weight: 700;
+}
+
+.card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 20px;
+  border-radius: 12px;
+  background: var(--slu-std-ui-bg-color, rgb(255 255 255 / 0.05));
+}
+
+.card h2 {
+  font-size: 1.1rem;
+  font-weight: 600;
+}
+
+.card a {
+  color: var(--system-accent-color);
+}
+
+.license {
+  color: var(--slu-std-fg-secondary-color, inherit);
+}
