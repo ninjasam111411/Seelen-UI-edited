@@ -1042,7 +1042,10 @@
     transform-style: preserve-3d;
   }
 
+  /* the widget's reset makes every element inline, and transforms do nothing on inline boxes:
+     that hid the table top and the console */
   .plane {
+    display: block;
     position: absolute;
     left: 0;
     top: 0;
@@ -1170,6 +1173,7 @@
   }
 
   .stand-handle {
+    display: block;
     position: absolute;
     top: 50%;
     width: 8px;
@@ -1197,6 +1201,7 @@
   }
 
   .stand-shelf {
+    display: block;
     position: absolute;
     left: 0;
     right: 0;
@@ -1207,6 +1212,7 @@
   }
 
   .stand-led {
+    display: block;
     position: absolute;
     left: 8%;
     right: 8%;
@@ -1223,6 +1229,7 @@
   .stand-top,
   .stand-glow,
   .stand-lip {
+    display: block;
     position: absolute;
     left: -14px;
     right: -14px;
@@ -1237,6 +1244,7 @@
   }
 
   .stand-end {
+    display: block;
     position: absolute;
     top: 0;
     width: 300px;
@@ -1278,6 +1286,7 @@
 
   /* the console's light on the table top */
   .console-reflection {
+    display: block;
     position: absolute;
     left: calc(50% + 590px - 150px);
     bottom: 40px;
@@ -1306,6 +1315,9 @@
 
   .console svg {
     display: block;
+    /* the reset stretches every svg to its parent's width */
+    width: 250px;
+    height: 380px;
     overflow: visible;
   }
 
