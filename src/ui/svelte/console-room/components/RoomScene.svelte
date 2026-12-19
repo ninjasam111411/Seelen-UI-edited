@@ -752,14 +752,10 @@
         <div class="stand-door">
           <span class="stand-handle"></span>
         </div>
+        <!-- the ends fold back from the front's edges, so they always meet it -->
+        <div class="stand-end stand-end-left"></div>
+        <div class="stand-end stand-end-right"></div>
       </div>
-      {#each [-1, 1] as side (side)}
-        <div
-          class="plane stand-side"
-          style:height={FLOOR_Y - STAND_TOP + "px"}
-          style:transform={place(side * 750, (FLOOR_Y + STAND_TOP) / 2, STAND_FRONT_Z - 150, "rotateY(90deg)")}
-        ></div>
-      {/each}
       <div class="plane stand-top" style:transform={place(0, STAND_TOP, STAND_FRONT_Z - 150, "rotateX(90deg)")}>
         <div class="console-reflection"></div>
       </div>
@@ -1140,6 +1136,7 @@
 
   /* walnut media console */
   .stand-front {
+    transform-style: preserve-3d;
     width: 1500px;
     display: grid;
     grid-template-columns: 1fr 1.1fr 1fr;
@@ -1229,13 +1226,28 @@
   }
 
   /* rotated planes: turned around their own top-left corner, so place() centers them where asked */
-  .stand-side,
   .stand-top,
   .stand-glow,
-  .stand-side {
+  .stand-end {
+    position: absolute;
+    top: 0;
     width: 300px;
-    background: linear-gradient(90deg, #3d2819 0%, #4f3522 100%);
+    height: 100%;
+    background: linear-gradient(90deg, #4f3522 0%, #3d2819 100%);
     box-shadow: inset 0 -26px 0 #150e09;
+    backface-visibility: visible;
+  }
+
+  .stand-end-left {
+    left: 0;
+    transform-origin: left center;
+    transform: rotateY(90deg);
+  }
+
+  .stand-end-right {
+    right: 0;
+    transform-origin: right center;
+    transform: rotateY(-90deg);
   }
 
   .stand-top {
