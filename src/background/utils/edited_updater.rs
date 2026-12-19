@@ -21,6 +21,10 @@ const RELEASE_URL: &str =
 const BUILD_SHA: Option<&str> = option_env!("SLU_EDITED_SHA");
 /// waits for the desktop to settle after login before checking
 const START_DELAY: Duration = Duration::from_secs(20);
+/// how often a new build is looked for while Seelen UI runs (only a tiny text file is fetched)
+const CHECK_EVERY: Duration = Duration::from_secs(3 * 60);
+/// after "Later", the same update is offered again this much later
+const REMIND_AFTER: Duration = Duration::from_secs(60 * 60);
 const DOWNLOAD_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 
 /// One-time changes to settings saved by earlier edited builds, each recorded by a marker file so
@@ -128,7 +132,8 @@ fn migrate_dock_no_gaps() {
     std::fs::write(&marker, b"done").log_error();
 }
 
-/// Checks once for a newer build in the background, and installs it if there is one.
+/// Looks for a newer build in the background every few minutes: installed right away at start,
+/// later only after asking.
 pub fn start() {
     let Some(current) = BUILD_SHA.map(str::trim).filter(|sha| !sha.is_empty()) else {
         log::info!("Edited updater: local build, updates are off");
@@ -136,12 +141,55 @@ pub fn start() {
     };
     get_tokio_handle().spawn(async move {
         tokio::time::sleep(START_DELAY).await;
-        match check_and_download(current).await {
-            Ok(Some(installer)) => install(installer),
-            Ok(None) => log::info!("Edited updater: up to date ({current})"),
-            Err(err) => log::warn!("Edited updater: check failed: {err}"),
+        // right after start nobody is in the middle of something: install without asking
+        let mut ask = false;
+        // the build that was put off with "Later", and when
+        let mut postponed: Option<(PathBuf, std::time::Instant)> = None;
+        loop {
+            match check_and_download(current).await {
+                Ok(Some(installer)) => {
+                    let recently_postponed = postponed.as_ref().is_some_and(|(path, at)| {
+                        *path == installer && at.elapsed() < REMIND_AFTER
+                    });
+                    if !recently_postponed {
+                        if !ask || ask_to_install().await {
+                            install(installer);
+                            return;
+                        }
+                        log::info!("Edited updater: update put off for later");
+                        postponed = Some((installer, std::time::Instant::now()));
+                    }
+                }
+                Ok(None) => log::trace!("Edited updater: up to date ({current})"),
+                Err(err) => log::warn!("Edited updater: check failed: {err}"),
+            }
+            ask = true;
+            tokio::time::sleep(CHECK_EVERY).await;
         }
     });
+}
+
+/// Asks before closing Seelen UI to update, since something may be open in it.
+async fn ask_to_install() -> bool {
+    use tauri_plugin_dialog::{DialogExt, MessageDialogButtons, MessageDialogKind};
+    tokio::task::spawn_blocking(|| {
+        crate::app::get_app_handle()
+            .dialog()
+            .message(
+                "A new version of Seelen UI Edited is ready.\n\n\
+                 Install it now? Seelen UI closes for a few seconds and opens again by itself \
+                 (Windows will ask you to allow the installer: click Yes).",
+            )
+            .title("Update ready")
+            .kind(MessageDialogKind::Info)
+            .buttons(MessageDialogButtons::OkCancelCustom(
+                "Install now".to_string(),
+                "Later".to_string(),
+            ))
+            .blocking_show()
+    })
+    .await
+    .unwrap_or(false)
 }
 
 /// Downloads the published installer when its commit differs from this build's.
@@ -164,6 +212,14 @@ async fn check_and_download(current: &str) -> Result<Option<PathBuf>, String> {
     if published.is_empty() || published.eq_ignore_ascii_case(current) {
         return Ok(None);
     }
+    let path = SEELEN_COMMON.app_temp_dir().join(format!(
+        "Seelen-UI-Edited-Setup-{}.exe",
+        &published[..published.len().min(12)]
+    ));
+    // already downloaded on an earlier check (the update was put off)
+    if std::fs::metadata(&path).is_ok_and(|m| m.len() >= 1_000_000) {
+        return Ok(Some(path));
+    }
     log::info!("Edited updater: new build {published} (running {current}), downloading");
 
     let bytes = client
@@ -183,10 +239,6 @@ async fn check_and_download(current: &str) -> Result<Option<PathBuf>, String> {
         ));
     }
 
-    let path = SEELEN_COMMON.app_temp_dir().join(format!(
-        "Seelen-UI-Edited-Setup-{}.exe",
-        &published[..published.len().min(12)]
-    ));
     std::fs::create_dir_all(SEELEN_COMMON.app_temp_dir()).map_err(|e| e.to_string())?;
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     Ok(Some(path))
