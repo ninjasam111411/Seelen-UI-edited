@@ -524,6 +524,11 @@ slu_commands_declaration! {
         @fallible()
         game_tv_place(hwnd: isize, rect: Rect, room: isize, expected: Option<Rect>) -> bool,
     GameTvRelease = game_tv_release(hwnd: isize, room: isize),
+    // the live picture way: the game stays at full size, the TV shows a live picture of it;
+    // `rect` None means the picture has reached full screen and the game itself is shown
+    GameTvShow =
+        @fallible()
+        game_tv_show(hwnd: isize, room: isize, rect: Option<Rect>, cover_bar: bool) -> bool,
 
     // Windows Manager
     WmGetRenderTree = wm_get_render_tree() -> TwmGlobalRuntimeTree,

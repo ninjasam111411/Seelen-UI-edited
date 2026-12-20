@@ -131,6 +131,7 @@ export enum SeelenCommand {
   GameTvFind = "game_tv_find",
   GameTvPlace = "game_tv_place",
   GameTvRelease = "game_tv_release",
+  GameTvShow = "game_tv_show",
   AcceptFileDrops = "accept_file_drops",
   WmGetRenderTree = "wm_get_render_tree",
   SetAppWindowsPositions = "set_app_windows_positions",

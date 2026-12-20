@@ -1676,7 +1676,8 @@
   }
   /* a game plays on the TV: the room stays sharp around it and follows each step slowly */
   .room-gaming {
-    transition: transform 2s linear;
+    /* moved about 20 times a second, in step with the game's picture */
+    transition: none;
   }
   .room-gaming .wall-picture {
     filter: brightness(0.8);

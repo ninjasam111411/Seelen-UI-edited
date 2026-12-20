@@ -1,6 +1,8 @@
 mod art;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+pub mod windows_tv;
 
 pub use windows::is_hidden_file;
 

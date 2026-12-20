@@ -1,14 +1,20 @@
-// Playing a game "on the TV": right after a game starts, its window is shown without its frame
-// over the room's TV, with the room around it, and over the next minutes the view slowly moves
-// in until the game fills the monitor, like leaning in towards the screen.
+// Playing a game "on the TV": right after a game starts, its window is made borderless and full
+// size once, and the room (on top, letting clicks through to the game) shows a live picture of
+// it on the TV. Over the next minutes the view moves in smoothly, keeping the TV's shape, until
+// the picture fills the monitor; then the game itself is shown. The game never changes size
+// on the way, so it never reloads.
 
 import { invoke, SeelenCommand } from "@seelen-ui/lib";
+import { getCurrentWindow } from "@tauri-apps/api/window";
 
 import { TV_ON_WIDTH, tvOnView } from "./room-map.ts";
 
 const FIND_EVERY_MS = 1000;
 const FIND_FOR_MS = 90_000;
-const STEP_MS = 2000;
+/** how often the picture is moved while growing (about 20 times a second) */
+const FRAME_MS = 50;
+/** how often to check the game is still open once it fills the monitor */
+const WATCH_MS = 2000;
 
 const ENABLED_KEY = "new-ui.tv-play";
 const GROW_KEY = "new-ui.tv-grow";
@@ -39,62 +45,45 @@ let gameHwnd: number | null = null;
 let roomHwnd: number | null = null;
 let startedAt = 0;
 let launchedAt = 0;
-/** where the game's window was put last, to notice when the user moves it themselves */
-let lastRect: {
-  left: number;
-  top: number;
-  right: number;
-  bottom: number;
-} | null = null;
 let timer: number | undefined;
 let session = 0;
+let clickThrough = false;
 
 function easeInOut(t: number) {
   return t < 0.5 ? 2 * t * t : 1 - Math.pow(-2 * t + 2, 2) / 2;
 }
 
-/** where the TV's screen is right now, in screen pixels */
-function screenRect() {
-  const dpr = window.devicePixelRatio || 1;
-  if (fraction >= 0.999) {
-    // the whole monitor at the end
-    const left = Math.round(window.screenX * dpr);
-    const top = Math.round(window.screenY * dpr);
-    return {
-      left,
-      top,
-      right: left + Math.round(window.innerWidth * dpr),
-      bottom: top + Math.round(window.innerHeight * dpr),
-    };
-  }
+/** the TV's screen right now, in physical pixels inside the room's window */
+function pictureRect() {
   const { screen } = tvOnView(window.innerWidth, window.innerHeight, fraction);
-  const left = Math.round((window.screenX + screen.left) * dpr);
-  const top = Math.round((window.screenY + screen.top) * dpr);
+  const dpr = window.devicePixelRatio || 1;
   return {
-    left,
-    top,
-    right: left + Math.round(screen.width * dpr),
-    bottom: top + Math.round(screen.height * dpr),
+    left: Math.round(screen.left * dpr),
+    top: Math.round(screen.top * dpr),
+    right: Math.round((screen.left + screen.width) * dpr),
+    bottom: Math.round((screen.top + screen.height) * dpr),
   };
 }
 
-async function place(): Promise<boolean> {
-  if (gameHwnd === null || roomHwnd === null) return false;
+/** height of the top bar, in physical pixels */
+function barBottom() {
+  return Math.round(32 * (window.devicePixelRatio || 1));
+}
+
+async function setClickThrough(on: boolean) {
+  if (clickThrough === on) return;
+  clickThrough = on;
   try {
-    return await invoke(SeelenCommand.GameTvPlace, {
-      hwnd: gameHwnd,
-      rect: screenRect(),
-      room: roomHwnd,
-    });
+    await getCurrentWindow().setIgnoreCursorEvents(on);
   } catch (e) {
     console.error(e);
-    return false;
   }
 }
 
 function stop() {
   session++;
   clearTimeout(timer);
+  void setClickThrough(false);
   if (gameHwnd !== null && roomHwnd !== null) {
     invoke(SeelenCommand.GameTvRelease, {
       hwnd: gameHwnd,
@@ -102,31 +91,40 @@ function stop() {
     }).catch(console.error);
   }
   gameHwnd = null;
-  lastRect = null;
   active = false;
   fraction = TV_ON_WIDTH;
 }
 
-async function step(mine: number) {
-  if (mine !== session) return;
+async function frame(mine: number) {
+  if (mine !== session || gameHwnd === null || roomHwnd === null) return;
   const minutes = tvGrowMinutes();
   const progress =
     minutes > 0
       ? Math.min(1, (Date.now() - startedAt) / (minutes * 60_000))
       : 0;
   fraction = TV_ON_WIDTH + (1 - TV_ON_WIDTH) * easeInOut(progress);
-  // the room zooms with a transition as long as the step, the game window is placed where the
-  // TV will be at the end of it
-  const alive = await place();
+
+  const full = progress >= 1;
+  const rect = full ? null : pictureRect();
+  let alive = false;
+  try {
+    alive = await invoke(SeelenCommand.GameTvShow, {
+      hwnd: gameHwnd,
+      room: roomHwnd,
+      rect,
+      coverBar: rect ? rect.top <= barBottom() : true,
+    });
+  } catch (e) {
+    console.error(e);
+  }
   if (mine !== session) return;
   if (!alive) {
     stop();
     return;
   }
-  timer = window.setTimeout(
-    () => step(mine),
-    progress >= 1 ? STEP_MS * 2 : STEP_MS,
-  );
+  // while the picture shows, clicks go through the room to the game
+  await setClickThrough(!full);
+  timer = window.setTimeout(() => frame(mine), full ? WATCH_MS : FRAME_MS);
 }
 
 /** call right after a game was started */
@@ -159,7 +157,7 @@ async function start() {
       startedAt = Date.now();
       fraction = TV_ON_WIDTH;
       active = true;
-      step(mine);
+      void frame(mine);
       return;
     }
     await new Promise((r) => setTimeout(r, FIND_EVERY_MS));
@@ -172,10 +170,6 @@ class TvPlay {
   }
   get fraction() {
     return fraction;
-  }
-  /** how long the room takes to follow one step */
-  get stepMs() {
-    return STEP_MS;
   }
   start() {
     void start();
