@@ -748,3 +748,66 @@ export const ROOM_MAPS: Record<RoomThemeId, RoomMapData> = {
     },
   },
 };
+
+/** Moving touches drawn over a look's pictures: falling snow in a window, a flickering fire... */
+export type AmbienceKind =
+  "snow" | "stars" | "bubbles" | "rain" | "fire" | "fireflies" | "dust";
+export interface AmbienceEffect {
+  kind: AmbienceKind;
+  /** where on the picture, as a fraction of it */
+  rect: Rect;
+  /** drawn inside the ellipse that fits the rect (round windows) */
+  round?: boolean;
+}
+
+const WHOLE: Rect = [0, 0, 1, 1];
+
+export const AMBIENCE: Record<
+  RoomThemeId,
+  Partial<Record<RoomView, AmbienceEffect[]>>
+> = {
+  room: {
+    front: [{ kind: "dust", rect: WHOLE }],
+    left: [{ kind: "dust", rect: WHOLE }],
+    right: [{ kind: "dust", rect: WHOLE }],
+  },
+  jungle: {
+    front: [{ kind: "fireflies", rect: WHOLE }],
+    left: [{ kind: "fireflies", rect: WHOLE }],
+    right: [{ kind: "fireflies", rect: WHOLE }],
+  },
+  space: {
+    front: [
+      { kind: "stars", rect: [0, 0, 0.2802, 0.685] },
+      { kind: "stars", rect: [0.7181, 0, 1, 0.685] },
+    ],
+    right: [
+      { kind: "stars", rect: [0.3787, -0.3189, 0.6156, 0.1261], round: true },
+    ],
+  },
+  cabin: {
+    front: [
+      { kind: "snow", rect: [0.0117, 0.1265, 0.2272, 0.5164] },
+      { kind: "snow", rect: [0.7717, 0.1265, 0.9903, 0.5164] },
+    ],
+    right: [
+      { kind: "snow", rect: [0, 0, 0.1987, 0.4941] },
+      { kind: "fire", rect: [0.3004, 0.4763, 0.428, 0.7577] },
+    ],
+  },
+  cyber: {
+    front: [{ kind: "rain", rect: WHOLE }],
+    left: [{ kind: "rain", rect: WHOLE }],
+    right: [{ kind: "rain", rect: WHOLE }],
+  },
+  under: {
+    front: [
+      { kind: "bubbles", rect: [0, 0, 0.28, 0.7018] },
+      { kind: "bubbles", rect: [0.7181, 0, 1, 0.7018] },
+    ],
+    left: [{ kind: "bubbles", rect: [0.0593, 0.7094, 0.9421, 0.9698] }],
+    right: [
+      { kind: "bubbles", rect: [0.4014, -0.0246, 0.597, 0.3281], round: true },
+    ],
+  },
+};

@@ -18,6 +18,7 @@
     type Point,
     type Rect,
     ROOM_IMAGE,
+    AMBIENCE,
     ROOM_MAPS,
     ROOM_THEMES,
     roomFit,
@@ -29,6 +30,7 @@
   } from "../room-map.ts";
   import DiscFace from "./DiscFace.svelte";
   import GameCover from "./GameCover.svelte";
+  import Ambience from "./Ambience.svelte";
 
   interface Props {
     tvTitle: string;
@@ -579,6 +581,22 @@
             style:width={px(ROOM_IMAGE.width * fit.scale)}
             style:height={px(ROOM_IMAGE.height * fit.scale)}
           />
+          {#if AMBIENCE[theme][wall]}
+            <div
+              class="wall-ambience"
+              style:left={px(fit.x)}
+              style:top={px(fit.y)}
+              style:width={px(ROOM_IMAGE.width * fit.scale)}
+              style:height={px(ROOM_IMAGE.height * fit.scale)}
+            >
+              <Ambience
+                effects={AMBIENCE[theme][wall] ?? []}
+                width={ROOM_IMAGE.width * fit.scale}
+                height={ROOM_IMAGE.height * fit.scale}
+                running={wall === view && !zoomed && !sorterDrawer}
+              />
+            </div>
+          {/if}
 
           {#if wall === "front"}
             <!-- the TV's screen: the console's standby picture, click to turn it on -->
@@ -1540,5 +1558,10 @@
   }
   .theme-item-on {
     border-color: #fff;
+  }
+  .wall-ambience {
+    display: block;
+    position: absolute;
+    pointer-events: none;
   }
 </style>
