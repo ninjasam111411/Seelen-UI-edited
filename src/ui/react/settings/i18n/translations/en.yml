@@ -30,7 +30,7 @@ apps_configurations:
     These bundled configurations are not editable and are designed to provide
     you with the best experience without customization. They automatically
     configure the most common applications for you.
-  bundled_title: App Config Bundled with Seelen
+  bundled_title: App Config Bundled with New UI
   confirm_delete: Are you sure you want to delete this configuration/s?
   confirm_delete_title: Confirm Delete
   delete: Delete

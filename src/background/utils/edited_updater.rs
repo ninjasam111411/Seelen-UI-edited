@@ -247,7 +247,7 @@ async fn check_and_download(current: &str) -> Result<Option<PathBuf>, String> {
         return Ok(None);
     }
     let path = SEELEN_COMMON.app_temp_dir().join(format!(
-        "Seelen-UI-Edited-Setup-{}.exe",
+        "New-UI-Setup-{}.exe",
         &published[..published.len().min(12)]
     ));
     // already downloaded on an earlier check (the update was put off)

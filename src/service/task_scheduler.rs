@@ -16,9 +16,12 @@ use crate::{
 
 pub struct TaskSchedulerHelper {}
 
-static GROUP_FOLDER: &str = "\\Seelen";
+static GROUP_FOLDER: &str = "\\New UI";
+static SERVICE_TASK_NAME: &str = "New UI Service";
+// before the rename the tasks lived in \Seelen
+static LEGACY_FOLDER: &str = "\\Seelen";
 static OLD_APP_TASK_NAME: &str = "Seelen-UI";
-static SERVICE_TASK_NAME: &str = "Seelen UI Service";
+static LEGACY_SERVICE_TASK_NAME: &str = "Seelen UI Service";
 
 impl TaskSchedulerHelper {
     unsafe fn get_task_service() -> Result<ITaskService> {
@@ -61,13 +64,42 @@ impl TaskSchedulerHelper {
         };
         Com::run_with_context(|| unsafe {
             let task_service = Self::get_task_service()?;
-            // remove old task as backwards compatibility
-            let mut old_task = None;
-            if let Ok(seelen_folder) = task_service.GetFolder(&GROUP_FOLDER.into()) {
-                let _ = seelen_folder.DeleteTask(&OLD_APP_TASK_NAME.into(), 0);
-                old_task = seelen_folder.GetTask(&OLD_APP_TASK_NAME.into()).ok();
-            };
+            // tasks from before the rename: remember if they ran on logon, then remove them
             let root_folder = task_service.GetFolder(&"\\".into())?;
+            let mut run_on_logon = true;
+            if let Ok(legacy) = task_service.GetFolder(&LEGACY_FOLDER.into()) {
+                if let Ok(old) = legacy
+                    .GetTask(&LEGACY_SERVICE_TASK_NAME.into())
+                    .or_else(|_| legacy.GetTask(&OLD_APP_TASK_NAME.into()))
+                {
+                    let mut count = 0i32;
+                    if old
+                        .Definition()
+                        .and_then(|d| d.Triggers())
+                        .and_then(|t| t.Count(&mut count))
+                        .is_ok()
+                    {
+                        run_on_logon = count > 0;
+                    }
+                }
+                let _ = legacy.DeleteTask(&LEGACY_SERVICE_TASK_NAME.into(), 0);
+                let _ = legacy.DeleteTask(&OLD_APP_TASK_NAME.into(), 0);
+                let _ = root_folder.DeleteFolder(&LEGACY_FOLDER.into(), 0);
+            };
+            // an existing New UI task keeps its own setting
+            if let Ok(folder) = task_service.GetFolder(&GROUP_FOLDER.into())
+                && let Ok(current) = folder.GetTask(&SERVICE_TASK_NAME.into())
+            {
+                let mut count = 0i32;
+                if current
+                    .Definition()
+                    .and_then(|d| d.Triggers())
+                    .and_then(|t| t.Count(&mut count))
+                    .is_ok()
+                {
+                    run_on_logon = count > 0;
+                }
+            }
 
             let task = task_service.NewTask(0)?;
             task.Principal()?.SetRunLevel(TASK_RUNLEVEL_HIGHEST)?;
@@ -80,10 +112,7 @@ impl TaskSchedulerHelper {
             settings.SetStopIfGoingOnBatteries(VARIANT_FALSE)?;
 
             let triggers = task.Triggers()?;
-            if let Some(old) = old_task {
-                let old_triggers = old.Definition()?.Triggers()?;
-                task.SetTriggers(&old_triggers)?;
-            } else {
+            if run_on_logon {
                 triggers.Create(TASK_TRIGGER_LOGON)?;
             }
 

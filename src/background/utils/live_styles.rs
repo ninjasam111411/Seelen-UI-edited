@@ -135,7 +135,7 @@ fn style_entries(metadata: &str) -> Vec<(String, String)> {
 /// Metadata of the live theme: the same styles, under its own id.
 fn live_metadata(entries: &[(String, String)]) -> String {
     let mut yaml = format!(
-        "id: \"{LIVE_THEME_ID}\"\nmetadata:\n  displayName:\n    en: Live styles (Seelen UI Edited)\n  description:\n    en: The newest look from the repository, applied without reinstalling.\nstyles:\n"
+        "id: \"{LIVE_THEME_ID}\"\nmetadata:\n  displayName:\n    en: Live styles (New UI)\n  description:\n    en: The newest look from the repository, applied without reinstalling.\nstyles:\n"
     );
     for (widget, path) in entries {
         yaml.push_str(&format!("  \"{widget}\": !include {path}\n"));

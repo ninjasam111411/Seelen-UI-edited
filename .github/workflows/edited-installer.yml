@@ -56,24 +56,26 @@ jobs:
           if (-not $installer) { Write-Error "Installer not found"; exit 1 }
           New-Item -ItemType Directory -Force -Path dist-installer | Out-Null
           Copy-Item $installer.FullName "dist-installer/Seelen-UI-Edited-Setup.exe"
+          Copy-Item $installer.FullName "dist-installer/New-UI-Setup.exe"
           Set-Content -Path "dist-installer/edited-version.txt" -Value "${{ github.sha }}" -NoNewline
           Get-ChildItem dist-installer
 
       - name: Upload artifact
         uses: actions/upload-artifact@v4
         with:
-          name: seelen-ui-edited-installer
-          path: dist-installer/Seelen-UI-Edited-Setup.exe
+          name: new-ui-installer
+          path: dist-installer/New-UI-Setup.exe
 
       - name: Publish release
         uses: softprops/action-gh-release@v2
         with:
           tag_name: edited-latest
-          name: Seelen UI Edited (latest build)
+          name: New UI (latest build)
           body: |
             Unsigned build of the `better-version` branch (commit ${{ github.sha }}).
             Windows may show "Windows protected your PC": click More info, then Run anyway.
           prerelease: true
           files: |
+            dist-installer/New-UI-Setup.exe
             dist-installer/Seelen-UI-Edited-Setup.exe
             dist-installer/edited-version.txt

@@ -155,7 +155,7 @@ pub fn get_activity() -> Activity<'static> {
         .assets(
             Assets::new()
                 .large_image("app_logo")
-                .large_text("Seelen UI")
+                .large_text("New UI")
                 .small_image("seelen_corp_logo2")
                 .small_text("Made by Seelen Corp."),
         )

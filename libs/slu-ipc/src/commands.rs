@@ -21,7 +21,7 @@ pub trait SluCliCommand {
 
 /// Seelen UI Command Line Interface
 #[derive(Debug, clap::Parser)]
-#[command(version, name = "Seelen UI")]
+#[command(version, name = "New UI")]
 pub struct AppCli {
     /// Prints some extra information on the console.
     #[arg(long, default_value_t)]

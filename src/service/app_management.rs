@@ -125,7 +125,7 @@ pub fn launch_seelen_ui() -> Result<()> {
         "shell:AppsFolder\\Seelen.SeelenUI_p6yyn03m1894e!App".to_string()
     } else {
         std::env::current_exe()?
-            .with_file_name("seelen-ui.exe")
+            .with_file_name("new-ui.exe")
             .to_string_lossy()
             .to_string()
     };
@@ -148,7 +148,7 @@ pub fn kill_all_seelen_ui_processes() -> Result<()> {
         .processes()
         .values()
         .filter(|p| {
-            if !p.exe().is_some_and(|path| path.ends_with("seelen-ui.exe")) {
+            if !p.exe().is_some_and(|path| (path.ends_with("new-ui.exe") || path.ends_with("seelen-ui.exe"))) {
                 return false;
             }
             let mut session_id = 0u32;
