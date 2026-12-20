@@ -497,3 +497,12 @@ credits:
   license: Seelen UI and New UI are free software under the GNU AGPL v3 license.
   source: New UI's source code
   polyhaven: The room's textures, lamp and plants come from Poly Haven (CC0).
+room_settings:
+  look: Room look
+  look_description: Which room you see on the desktop. You can also switch it from the button in the room's corner.
+  daily: A different room every day
+  daily_description: Picks a new look each day at midnight. Choosing a look yourself turns this off.
+  sound: Room sounds
+  sound_description: Quiet background sound for each room, like a crackling fire or rain. Stops while the TV is on.
+  motion: Moving effects
+  motion_description: Snow, rain, bubbles, fireflies and the like. Turn off to save power.

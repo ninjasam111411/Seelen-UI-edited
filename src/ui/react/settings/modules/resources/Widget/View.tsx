@@ -20,13 +20,18 @@ import cs from "../infra.module.css";
 
 import { Button } from "antd";
 
-import { SettingsGroup, SettingsOption, SettingsSubGroup } from "../../../components/SettingsBox/index.tsx";
+import {
+  SettingsGroup,
+  SettingsOption,
+  SettingsSubGroup,
+} from "../../../components/SettingsBox/index.tsx";
 import { ResourceDescription } from "../ResourceCard.tsx";
 import { RenderBySettingsDeclaration } from "./ConfigRenderer.tsx";
 import { WidgetInstanceSelector } from "./InstanceSelector.tsx";
 import { SeelenWegSettings } from "./seelenweg/infra.tsx";
 import { FancyToolbarSettings } from "./fancyToolbar/infra.tsx";
 import { WallSettings } from "./Wall/infra.tsx";
+import { ConsoleRoomSettings } from "./ConsoleRoom/infra.tsx";
 import { Icon } from "libs/ui/react/components/Icon/index.tsx";
 import { Note } from "../../../components/Note/index.tsx";
 import { WindowManagerSettings } from "./WindowManager/main/infra/index.tsx";
@@ -41,10 +46,17 @@ export function WidgetConfiguration({ widgetId, monitorId, children }: Props) {
   if (monitorId) {
     return <WidgetConfigOnMonitor widgetId={widgetId} monitorId={monitorId} />;
   }
-  return <RootWidgetConfiguration widgetId={widgetId}>{children}</RootWidgetConfiguration>;
+  return (
+    <RootWidgetConfiguration widgetId={widgetId}>
+      {children}
+    </RootWidgetConfiguration>
+  );
 }
 
-function RootWidgetConfiguration({ widgetId, children }: Omit<Props, "monitorId">) {
+function RootWidgetConfiguration({
+  widgetId,
+  children,
+}: Omit<Props, "monitorId">) {
   const [selectedInstance, setSelectedInstance] = useState<string | null>(null);
 
   const widget = widgets.value.find((t) => t.id === widgetId);
@@ -52,7 +64,9 @@ function RootWidgetConfiguration({ widgetId, children }: Omit<Props, "monitorId"
   const rootConfig = getWidgetConfig(widgetId) || {
     enabled: widget?.loader !== "Legacy" && !!widget?.metadata.bundled,
   };
-  const instanceConfig = selectedInstance ? rootConfig.$instances?.[selectedInstance] : undefined;
+  const instanceConfig = selectedInstance
+    ? rootConfig.$instances?.[selectedInstance]
+    : undefined;
 
   const areDevToolsEnabled = getDevTools();
 
@@ -68,10 +82,12 @@ function RootWidgetConfiguration({ widgetId, children }: Omit<Props, "monitorId"
     patchWidget(widgetId, { [key]: value });
   };
 
-  const instances = Object.keys(rootConfig.$instances || {}).map((instanceId) => ({
-    label: `${t("widget.instance")} ${instanceId.slice(0, 6)}`,
-    value: instanceId,
-  }));
+  const instances = Object.keys(rootConfig.$instances || {}).map(
+    (instanceId) => ({
+      label: `${t("widget.instance")} ${instanceId.slice(0, 6)}`,
+      value: instanceId,
+    }),
+  );
 
   const fullConfigPatch = {
     ...rootConfig,
@@ -173,7 +189,9 @@ function WidgetConfigOnMonitor({ widgetId, monitorId }: MonitorProps) {
   const rootConfig = getWidgetConfig(widgetId) || {
     enabled: widget?.loader !== "Legacy" && !!widget?.metadata.bundled,
   };
-  const monitorConfig = getMonitorWidgetConfig(monitorId, widgetId) || { enabled: true };
+  const monitorConfig = getMonitorWidgetConfig(monitorId, widgetId) || {
+    enabled: true,
+  };
 
   const areDevToolsEnabled = getDevTools();
 
@@ -213,7 +231,9 @@ function WidgetConfigOnMonitor({ widgetId, monitorId }: MonitorProps) {
           </SettingsOption>
           <SettingsOption>
             <b>{t("reset_configurations")}</b>
-            <Button onClick={() => resetWidgetMonitorConfig(monitorId, widgetId)}>
+            <Button
+              onClick={() => resetWidgetMonitorConfig(monitorId, widgetId)}
+            >
               <Icon iconName="RiResetLeftLine" />
             </Button>
           </SettingsOption>
@@ -235,7 +255,11 @@ function WidgetConfigOnMonitor({ widgetId, monitorId }: MonitorProps) {
           </SettingsSubGroup>
 
           <SettingsSubGroup label={<b>Monitor Patch</b>}>
-            <pre>{monitorConfig ? JSON.stringify(monitorConfig, null, 2) : "Inherited"}</pre>
+            <pre>
+              {monitorConfig
+                ? JSON.stringify(monitorConfig, null, 2)
+                : "Inherited"}
+            </pre>
           </SettingsSubGroup>
         </SettingsGroup>
       )}
@@ -267,6 +291,14 @@ export function WidgetView() {
     return (
       <WidgetConfiguration widgetId={widgetId}>
         <FancyToolbarSettings />
+      </WidgetConfiguration>
+    );
+  }
+
+  if (widgetId === "@seelen/console-room") {
+    return (
+      <WidgetConfiguration widgetId={widgetId}>
+        <ConsoleRoomSettings />
       </WidgetConfiguration>
     );
   }

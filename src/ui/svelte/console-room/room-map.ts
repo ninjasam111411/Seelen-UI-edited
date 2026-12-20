@@ -218,6 +218,37 @@ export function loadRoomTheme(): RoomThemeId {
   } catch {}
   return "room";
 }
+/** "a different room every day" */
+const DAILY_KEY = "new-ui.room-daily";
+export function loadDaily(): boolean {
+  try {
+    return localStorage.getItem(DAILY_KEY) === "1";
+  } catch {
+    return false;
+  }
+}
+export function saveDaily(on: boolean) {
+  try {
+    localStorage.setItem(DAILY_KEY, on ? "1" : "0");
+  } catch {}
+}
+/** the look for today when "a different room every day" is on: same all day, changes at midnight */
+export function roomOfTheDay(date = new Date()): RoomThemeId {
+  const day = Math.floor(
+    date.getTime() / 86_400_000 - date.getTimezoneOffset() / 1440,
+  );
+  // a simple shuffle so neighbouring days don't follow the picker's order
+  const index = (day * 7 + 3) % ROOM_THEMES.length;
+  return ROOM_THEMES[index]!.id;
+}
+/** keys other New UI windows (settings) change; the room listens for them */
+export const ROOM_STORAGE_KEYS = [
+  THEME_KEY,
+  DAILY_KEY,
+  "new-ui.room-sound",
+  "new-ui.room-motion",
+];
+
 export function saveRoomTheme(id: RoomThemeId) {
   try {
     localStorage.setItem(THEME_KEY, id);
@@ -1141,7 +1172,14 @@ export const ROOM_MAPS: Record<RoomThemeId, RoomMapData> = {
 
 /** Moving touches drawn over a look's pictures: falling snow in a window, a flickering fire... */
 export type AmbienceKind =
-  "snow" | "stars" | "bubbles" | "rain" | "fire" | "fireflies" | "dust";
+  | "snow"
+  | "stars"
+  | "bubbles"
+  | "rain"
+  | "fire"
+  | "fireflies"
+  | "dust"
+  | "petals";
 export interface AmbienceEffect {
   kind: AmbienceKind;
   /** where on the picture, as a fraction of it */

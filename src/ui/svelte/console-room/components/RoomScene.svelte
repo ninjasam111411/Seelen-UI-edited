@@ -14,7 +14,10 @@
   import { DRAWERS, type Disc, type DrawerId, home } from "../state.svelte.ts";
   import { sounds } from "../sounds.ts";
   import {
+    loadDaily,
     loadRoomTheme,
+    roomOfTheDay,
+    ROOM_STORAGE_KEYS,
     type Point,
     type Rect,
     ROOM_IMAGE,
@@ -24,6 +27,7 @@
     roomFit,
     type RoomThemeId,
     type RoomView,
+    saveDaily,
     saveRoomTheme,
     tvOnView,
     VIEWS,
@@ -68,7 +72,7 @@
   }: Props = $props();
 
   // which look the room has (living room, jungle, ...)
-  let theme = $state<RoomThemeId>(loadRoomTheme());
+  let theme = $state<RoomThemeId>(loadDaily() ? roomOfTheDay() : loadRoomTheme());
   let themeMenu = $state(false);
   // moving touches and background sound, both remembered
   let motion = $state(loadFlag("motion"));
@@ -87,11 +91,65 @@
     saveFlag("motion", motion);
   }
 
+  // settings (another window) can change the look, sound or motion: follow it
+  $effect(() => {
+    const onStorage = (e: StorageEvent) => {
+      if (!e.key || !ROOM_STORAGE_KEYS.some((k) => e.key!.endsWith(k))) return;
+      theme = loadDaily() ? roomOfTheDay() : loadRoomTheme();
+      sound = loadFlag("sound");
+      motion = loadFlag("motion");
+    };
+    window.addEventListener("storage", onStorage);
+    // with "a different room every day", switch at midnight too
+    const timer = window.setInterval(() => {
+      if (loadDaily() && theme !== roomOfTheDay()) theme = roomOfTheDay();
+    }, 60_000);
+    return () => {
+      window.removeEventListener("storage", onStorage);
+      clearInterval(timer);
+    };
+  });
+
+  // keyboard: arrows turn, Enter turns the TV on, Escape closes a drawer
+  $effect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      if (zoomed || e.defaultPrevented) return;
+      const target = e.target as HTMLElement | null;
+      if (target && (target.tagName === "INPUT" || target.tagName === "TEXTAREA" || target.isContentEditable)) return;
+      if (e.key === "Escape" && sorterDrawer) {
+        closeSorter();
+      } else if (sorterDrawer) {
+        return;
+      } else if (e.key === "ArrowLeft") {
+        turnBy(-1);
+      } else if (e.key === "ArrowRight") {
+        turnBy(1);
+      } else if (e.key === "Enter" && view === "front") {
+        onTurnOn();
+      } else {
+        return;
+      }
+      e.preventDefault();
+    };
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  });
+
+  // load the other walls of this look ahead of time, so turning never shows a blank wall
+  $effect(() => {
+    for (const w of VIEWS) {
+      const img = new Image();
+      img.src = `./room/${theme}-${w}.jpg`;
+    }
+  });
+
   /** where things are in the current look's pictures */
   const map = $derived(ROOM_MAPS[theme]);
   function pickTheme(id: RoomThemeId) {
     theme = id;
     saveRoomTheme(id);
+    // choosing a look by hand turns "a different room every day" off
+    saveDaily(false);
     themeMenu = false;
   }
 
