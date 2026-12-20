@@ -31,6 +31,7 @@
   import DiscFace from "./DiscFace.svelte";
   import GameCover from "./GameCover.svelte";
   import Ambience from "./Ambience.svelte";
+  import { loadFlag, RoomSound, saveFlag } from "../room-sound.ts";
 
   interface Props {
     tvTitle: string;
@@ -69,6 +70,23 @@
   // which look the room has (living room, jungle, ...)
   let theme = $state<RoomThemeId>(loadRoomTheme());
   let themeMenu = $state(false);
+  // moving touches and background sound, both remembered
+  let motion = $state(loadFlag("motion"));
+  let sound = $state(loadFlag("sound"));
+  const roomSound = new RoomSound();
+  $effect(() => {
+    if (sound && !zoomed) roomSound.play(theme);
+    else roomSound.stop();
+  });
+  function toggleSound() {
+    sound = !sound;
+    saveFlag("sound", sound);
+  }
+  function toggleMotion() {
+    motion = !motion;
+    saveFlag("motion", motion);
+  }
+
   /** where things are in the current look's pictures */
   const map = $derived(ROOM_MAPS[theme]);
   function pickTheme(id: RoomThemeId) {
@@ -593,7 +611,7 @@
                 effects={AMBIENCE[theme][wall] ?? []}
                 width={ROOM_IMAGE.width * fit.scale}
                 height={ROOM_IMAGE.height * fit.scale}
-                running={wall === view && !zoomed && !sorterDrawer}
+                running={motion && wall === view && !zoomed && !sorterDrawer}
               />
             </div>
           {/if}
@@ -725,6 +743,22 @@
           themeMenu = !themeMenu;
         }}
       >{ROOM_THEMES.find((t) => t.id === theme)?.name ?? "Room"}</button>
+      <button
+        class="theme-button theme-toggle"
+        class:theme-toggle-off={!sound}
+        onclick={(e) => {
+          e.stopPropagation();
+          toggleSound();
+        }}
+      >{sound ? "Sound on" : "Sound off"}</button>
+      <button
+        class="theme-button theme-toggle"
+        class:theme-toggle-off={!motion}
+        onclick={(e) => {
+          e.stopPropagation();
+          toggleMotion();
+        }}
+      >{motion ? "Motion on" : "Motion off"}</button>
       {#if themeMenu}
         <div class="theme-menu">
           {#each ROOM_THEMES as t (t.id)}
@@ -1495,7 +1529,8 @@
   }
 
   .theme-pick {
-    display: block;
+    display: flex;
+    gap: 8px;
     position: absolute;
     left: 24px;
     bottom: 24px;
@@ -1512,6 +1547,9 @@
     font-size: 13px;
     letter-spacing: 0.04em;
     cursor: pointer;
+  }
+  .theme-toggle-off {
+    color: rgba(255, 255, 255, 0.55);
   }
   .theme-button:hover {
     background: rgba(255, 255, 255, 0.18);

@@ -43,6 +43,7 @@
     fire: 0,
     fireflies: 22,
     dust: 40,
+    petals: 45,
   };
 
   function rnd(a: number, b: number) {
@@ -62,6 +63,8 @@
     switch (e.kind) {
       case "snow":
         return { x, y, vx: rnd(-8, 8) * s, vy: rnd(18, 45) * s, size: rnd(0.8, 2.4) * s, phase: rnd(0, 6.3), life: 0 };
+      case "petals":
+        return { x, y, vx: rnd(-15, 15) * s, vy: rnd(20, 40) * s, size: rnd(4, 7) * s, phase: rnd(0, 6.3), life: 0 };
       case "rain":
         return { x, y, vx: -40 * s, vy: rnd(700, 1000) * s, size: rnd(10, 22) * s, phase: 0, life: 0 };
       case "bubbles":
@@ -185,6 +188,19 @@
             ctx.beginPath();
             ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
             ctx.fill();
+            break;
+          }
+          case "petals": {
+            p.x += Math.sin(t * 1.1 + p.phase) * 18 * dt;
+            if (p.y > a.y + a.h + 8) layer.particles[i] = spawn(e, false);
+            ctx.save();
+            ctx.translate(p.x, p.y);
+            ctx.rotate(t * 1.5 + p.phase);
+            ctx.fillStyle = "rgba(255,175,200,0.85)";
+            ctx.beginPath();
+            ctx.ellipse(0, 0, p.size, p.size * 0.55, 0, 0, Math.PI * 2);
+            ctx.fill();
+            ctx.restore();
             break;
           }
           case "rain": {

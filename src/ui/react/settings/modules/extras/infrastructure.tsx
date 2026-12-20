@@ -1,6 +1,6 @@
 import { invoke, SeelenCommand } from "@seelen-ui/lib";
 import { Icon } from "libs/ui/react/components/Icon/index.tsx";
-import { Button, Select, Switch, Tooltip } from "antd";
+import { Button, Switch, Tooltip } from "antd";
 import { useTranslation } from "react-i18next";
 
 import { EnvConfig } from "../shared/config/infra.ts";
@@ -11,8 +11,6 @@ import {
   getBackupSyncEnabled,
   getDrpc,
   getStreamingMode,
-  getUpdaterSettings,
-  patchUpdaterSettings,
   setBackupSyncEnabled,
   setDrpc,
   setStreamingMode,
@@ -23,7 +21,6 @@ import {
   SettingsOption,
   SettingsSubGroup,
 } from "../../components/SettingsBox/index.tsx";
-import { UpdateChannel } from "@seelen-ui/lib/types";
 import { session } from "../../state/session.ts";
 
 const [isDevMode, isMsixBuild, isFixed] = await Promise.all([
@@ -35,7 +32,6 @@ const [isDevMode, isMsixBuild, isFixed] = await Promise.all([
 export function Information() {
   const drpc = getDrpc();
   const streamingMode = getStreamingMode();
-  const updaterSettings = getUpdaterSettings();
   const backupSyncEnabled = getBackupSyncEnabled();
   const backupStatus = $backupStatus.value;
 
@@ -47,10 +43,6 @@ export function Information() {
 
   function onToggleStreamingMode(value: boolean) {
     setStreamingMode(value);
-  }
-
-  function onChangeUpdateChannel(channel: UpdateChannel) {
-    patchUpdaterSettings({ channel });
   }
 
   function onToggleBackupSync(value: boolean) {
@@ -75,22 +67,6 @@ export function Information() {
               </span>
             }
           />
-
-          {!isFixed && !isMsixBuild && (
-            <SettingsOption
-              label={t("update.channel")}
-              action={
-                <Select
-                  value={updaterSettings.channel}
-                  onChange={onChangeUpdateChannel}
-                  options={Object.values(UpdateChannel).map((c) => ({
-                    value: c,
-                    label: c,
-                  }))}
-                />
-              }
-            />
-          )}
         </SettingsSubGroup>
       </SettingsGroup>
 
