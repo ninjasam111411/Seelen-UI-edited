@@ -18,7 +18,7 @@
     type Point,
     type Rect,
     ROOM_IMAGE,
-    ROOM_MAP,
+    ROOM_MAPS,
     ROOM_THEMES,
     roomFit,
     type RoomThemeId,
@@ -67,6 +67,8 @@
   // which look the room has (living room, jungle, ...)
   let theme = $state<RoomThemeId>(loadRoomTheme());
   let themeMenu = $state(false);
+  /** where things are in the current look's pictures */
+  const map = $derived(ROOM_MAPS[theme]);
   function pickTheme(id: RoomThemeId) {
     theme = id;
     saveRoomTheme(id);
@@ -147,7 +149,7 @@
   }
 
   // ─── zooming into the TV when the console turns on ──────────────────────────────────────────
-  const tvRect = $derived(box(quadBox(ROOM_MAP.front.tv)));
+  const tvRect = $derived(box(quadBox(map.front.tv)));
   // the console on: the view moves up to the TV, which then shows the home menu
   const zoomTransform = $derived(zoomed ? tvOnView(width, height).transform : "none");
 
@@ -223,7 +225,7 @@
   const page = $derived(Math.min(shelfPage, shelfPages - 1));
   const shelfDiscs = $derived(discs.slice(page * SHELF_SIZE, (page + 1) * SHELF_SIZE));
   const shelfArrows = $derived.by(() => {
-    const slots = ROOM_MAP.left.slots;
+    const slots = map.left.slots;
     if (!slots.length) return null;
     const all = quadBox(slots.flat());
     return box([all[0], all[3] + 0.04, all[2], all[3] + 0.09]);
@@ -592,7 +594,7 @@
               <span class="tv-title">{tvTitle}</span>
               <span class="tv-hint">{tvHint}</span>
             </button>
-            {@const c = box(ROOM_MAP.front.console)}
+            {@const c = box(map.front.console)}
             <div
               class="console-spot"
               class:console-target={!!disc || !!inserting}
@@ -605,7 +607,7 @@
               style:height={px(c.height)}
             ></div>
           {:else if wall === "left"}
-            {#each ROOM_MAP.left.slots as slot, i (i)}
+            {#each map.left.slots as slot, i (i)}
               {@const item = shelfDiscs[i]}
               {#if item}
                 {@const b = box(quadBox(slot))}
@@ -643,7 +645,7 @@
               </div>
             {/if}
           {:else}
-            {@const m = box(ROOM_MAP.right.maker)}
+            {@const m = box(map.right.maker)}
             <div
               class="maker-spot"
               class:maker-over={overMaker}
@@ -659,8 +661,8 @@
               </span>
             </div>
             {#each DRAWERS as drawer, i (drawer)}
-              {@const d = ROOM_MAP.right.drawers[i]}
-              {@const l = ROOM_MAP.right.labels[i]}
+              {@const d = map.right.drawers[i]}
+              {@const l = map.right.labels[i]}
               {#if d && l}
                 {@const db = box(d)}
                 {@const lb = box(l)}
@@ -1498,6 +1500,8 @@
   }
   .theme-menu {
     display: flex;
+    flex-wrap: wrap;
+    width: 616px;
     gap: 12px;
     position: absolute;
     left: 0;

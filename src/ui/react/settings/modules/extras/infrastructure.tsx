@@ -18,9 +18,12 @@ import {
   setStreamingMode,
 } from "./application.ts";
 
-import { SettingsGroup, SettingsOption, SettingsSubGroup } from "../../components/SettingsBox/index.tsx";
+import {
+  SettingsGroup,
+  SettingsOption,
+  SettingsSubGroup,
+} from "../../components/SettingsBox/index.tsx";
 import { UpdateChannel } from "@seelen-ui/lib/types";
-import { SessionView } from "./session/infra.tsx";
 import { session } from "../../state/session.ts";
 
 const [isDevMode, isMsixBuild, isFixed] = await Promise.all([
@@ -60,18 +63,15 @@ export function Information() {
 
   return (
     <div className={cs.info}>
-      <div className={cs.sessionContainer}>
-        <SessionView />
-      </div>
-
       <SettingsGroup>
-        <SettingsSubGroup label="Seelen UI">
+        <SettingsSubGroup label="New UI">
           <SettingsOption
             label={t("extras.version")}
             description={isFixed ? t("extras.version_fixed") : false}
             action={
               <span className={cs.version}>
-                v{EnvConfig.version} {isDevMode && "(dev)"} {isMsixBuild && "(msix)"} {isFixed && "(fixed)"}
+                v{EnvConfig.version} {isDevMode && "(dev)"}{" "}
+                {isMsixBuild && "(msix)"} {isFixed && "(fixed)"}
               </span>
             }
           />
@@ -107,7 +107,12 @@ export function Information() {
             <SettingsOption
               label={t("extras.backup_sync")}
               description={t("extras.backup_sync_description")}
-              action={<Switch value={backupSyncEnabled} onChange={onToggleBackupSync} />}
+              action={
+                <Switch
+                  value={backupSyncEnabled}
+                  onChange={onToggleBackupSync}
+                />
+              }
             />
           </SettingsSubGroup>
         </SettingsGroup>
@@ -123,7 +128,9 @@ export function Information() {
         <SettingsOption
           label={t("extras.streaming_mode")}
           description={t("extras.streaming_mode_description")}
-          action={<Switch value={streamingMode} onChange={onToggleStreamingMode} />}
+          action={
+            <Switch value={streamingMode} onChange={onToggleStreamingMode} />
+          }
         />
       </SettingsGroup>
 
@@ -149,13 +156,22 @@ export function Information() {
       <SettingsGroup>
         <SettingsOption>
           <b>{t("extras.relaunch")}</b>
-          <Button type="dashed" onClick={() => invoke(SeelenCommand.AppRestart)} style={{ width: "50px" }}>
+          <Button
+            type="dashed"
+            onClick={() => invoke(SeelenCommand.AppRestart)}
+            style={{ width: "50px" }}
+          >
             <Icon iconName="IoReload" size={12} />
           </Button>
         </SettingsOption>
         <SettingsOption>
           <b>{t("extras.exit")}</b>
-          <Button type="dashed" danger onClick={() => invoke(SeelenCommand.AppExit)} style={{ width: "50px" }}>
+          <Button
+            type="dashed"
+            danger
+            onClick={() => invoke(SeelenCommand.AppExit)}
+            style={{ width: "50px" }}
+          >
             <Icon iconName="IoClose" />
           </Button>
         </SettingsOption>
