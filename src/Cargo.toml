@@ -14,11 +14,11 @@ name = "seelen-ui"
 path = "background/main.rs"
 
 [[bin]]
-name = "slu"
+name = "newui"
 path = "slu/main.rs"
 
 [[bin]]
-name = "slu-service"
+name = "newui-service"
 path = "service/main.rs"
 
 [build-dependencies]

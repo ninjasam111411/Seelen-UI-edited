@@ -7,6 +7,16 @@ Var NewUiMigrated
   nsExec::Exec $1
   Pop $0
 
+  StrCpy $1 "taskkill.exe /F /T /IM newui-service.exe"
+  DetailPrint 'Exec: $1'
+  nsExec::Exec $1
+  Pop $0
+
+  ; helper programs had other names before
+  Delete "$INSTDIR\slu-service.exe"
+  Delete "$INSTDIR\slu.exe"
+  Delete "$INSTDIR\seelen-ui.exe"
+
   StrCpy $1 "taskkill.exe /F /T /IM seelen-ui.exe"
   DetailPrint 'Exec: $1'
   nsExec::Exec $1
@@ -64,8 +74,8 @@ Var NewUiMigrated
 
 !macro NSIS_HOOK_POSTINSTALL
   ; Install the service
-  DetailPrint 'Exec: slu-service.exe install'
-  nsExec::Exec '"$INSTDIR\slu-service.exe" install'
+  DetailPrint 'Exec: newui-service.exe install'
+  nsExec::Exec '"$INSTDIR\newui-service.exe" install'
   Pop $0
   ; Lets New UI install later updates without the Windows permission prompt
   DetailPrint 'Registering the NewUI Updater task'
@@ -74,7 +84,7 @@ Var NewUiMigrated
   ; After moving from the old install nothing else would open the app again, so start it
   ; (the service opens New UI for the signed-in user, not as administrator)
   ${If} $NewUiMigrated == "1"
-    Exec '"$INSTDIR\slu-service.exe"'
+    Exec '"$INSTDIR\newui-service.exe"'
   ${EndIf}
   ; Refresh file associations icons
   !insertmacro UPDATEFILEASSOC
@@ -84,12 +94,12 @@ Var NewUiMigrated
   nsExec::Exec 'schtasks.exe /Delete /F /TN "NewUI Updater"'
   Pop $0
   ; Gracefully stop the service
-  DetailPrint 'Exec: slu-service.exe stop'
-  nsExec::Exec '"$INSTDIR\slu-service.exe" stop'
+  DetailPrint 'Exec: newui-service.exe stop'
+  nsExec::Exec '"$INSTDIR\newui-service.exe" stop'
   Pop $0
   ; Remove the service
-  DetailPrint 'Exec: slu-service.exe uninstall'
-  nsExec::Exec '"$INSTDIR\slu-service.exe" uninstall'
+  DetailPrint 'Exec: newui-service.exe uninstall'
+  nsExec::Exec '"$INSTDIR\newui-service.exe" uninstall'
   Pop $0
 !macroend
 

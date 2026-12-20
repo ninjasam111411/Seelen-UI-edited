@@ -58,7 +58,7 @@ impl TaskSchedulerHelper {
         log::debug!("Creating service task...");
         let service_path = if was_installed_using_msix() {
             WindowsApi::known_folder(FOLDERID_LocalAppData)?
-                .join("Microsoft\\WindowsApps\\slu-service.exe")
+                .join("Microsoft\\WindowsApps\\newui-service.exe")
         } else {
             std::env::current_exe()?
         };

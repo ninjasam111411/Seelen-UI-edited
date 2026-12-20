@@ -427,8 +427,8 @@ Var AppStartMenuFolder
 
 Function RunMainBinary
   ; Start the service
-  DetailPrint 'Exec: slu-service.exe'
-  Exec '"$INSTDIR\slu-service.exe"'
+  DetailPrint 'Exec: newui-service.exe'
+  Exec '"$INSTDIR\newui-service.exe"'
   ; nsis_tauri_utils::RunAsUser "$INSTDIR\${MAINBINARYNAME}.exe" ""
 FunctionEnd
 

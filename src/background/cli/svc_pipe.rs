@@ -34,9 +34,9 @@ impl ServicePipe {
 
     pub fn service_path() -> Result<PathBuf> {
         let service_path = if was_installed_using_msix() {
-            paths::local_data_dir()?.join("Microsoft\\WindowsApps\\slu-service.exe")
+            paths::local_data_dir()?.join("Microsoft\\WindowsApps\\newui-service.exe")
         } else {
-            std::env::current_exe()?.with_file_name("slu-service.exe")
+            std::env::current_exe()?.with_file_name("newui-service.exe")
         };
         Ok(service_path)
     }

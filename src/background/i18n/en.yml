@@ -49,7 +49,7 @@ runtime:
 service:
   not_running: New UI Service not running
   not_running_description: >-
-    New UI Service (slu-service) is a dependency/helper for the app to work
+    New UI Service (newui-service) is a dependency/helper for the app to work
     properly.
   not_running_ok: Start service
 shortcut:
