@@ -201,9 +201,8 @@ async fn ask_to_install() -> Choice {
         crate::app::get_app_handle()
             .dialog()
             .message(
-                "A new version of Seelen UI Edited is ready.\n\n\
-                 Install now: Seelen UI closes for a few seconds and opens again by itself \
-                 (Windows asks you to allow the installer: click Yes).\n\n\
+                "A new version of New UI is ready.\n\n\
+                 Install now: New UI closes for about a minute and opens again by itself.\n\n\
                  When I turn the PC on: it is installed by itself the next time your PC starts, \
                  so turning the PC off at the end of the day is enough.",
             )
@@ -279,30 +278,71 @@ async fn check_and_download(current: &str) -> Result<Option<PathBuf>, String> {
     Ok(Some(path))
 }
 
-/// Starts the installer a few seconds later, then closes Seelen UI normally.
-/// `/P` shows only a progress bar, `/UPDATE` keeps the settings, `/R` opens the app again.
+/// Closes Seelen UI and installs the update with a small hidden helper (not elevated):
+/// it starts the "NewUI Updater" scheduled task, which the installer registered with highest
+/// privileges, so no Windows permission prompt appears; when the task is done it opens New UI
+/// again. Builds installed before the task existed fall back to running the downloaded installer
+/// (`/P` progress bar only, `/UPDATE` keeps the settings, `/R` opens the app again), which shows
+/// the prompt one last time.
 fn install(installer: PathBuf) {
     #[cfg(windows)]
     {
         use std::os::windows::process::CommandExt;
         use windows::Win32::System::Threading::CREATE_NO_WINDOW;
 
-        let command = format!(
-            "timeout /t 4 /nobreak >nul & start \"\" \"{}\" /P /UPDATE /R",
-            installer.display()
+        let app_exe = std::env::current_exe().unwrap_or_default();
+        let done = app_exe
+            .parent()
+            .map(|dir| dir.join("update").join("done.txt"))
+            .unwrap_or_default();
+        let quote = |p: &std::path::Path| p.display().to_string().replace('\'', "''");
+        let script = format!(
+            r#"$ErrorActionPreference = 'SilentlyContinue'
+$done = '{done}'
+$before = if (Test-Path $done) {{ (Get-Item $done).LastWriteTime }} else {{ [datetime]::MinValue }}
+Start-Sleep -Seconds 4
+schtasks.exe /Run /TN 'NewUI Updater' | Out-Null
+if ($LASTEXITCODE -ne 0) {{
+  Start-Process -FilePath '{installer}' -ArgumentList '/P','/UPDATE','/R'
+  exit
+}}
+$deadline = (Get-Date).AddMinutes(20)
+while ((Get-Date) -lt $deadline) {{
+  Start-Sleep -Seconds 3
+  if ((Test-Path $done) -and (Get-Item $done).LastWriteTime -gt $before) {{ break }}
+}}
+Start-Sleep -Seconds 2
+Start-Process -FilePath '{app}'
+"#,
+            done = quote(&done),
+            installer = quote(&installer),
+            app = quote(&app_exe),
         );
-        // raw_arg: cmd.exe doesn't understand the quoting Rust uses for normal arguments
-        let spawned = std::process::Command::new("cmd")
-            .arg("/C")
-            .raw_arg(&command)
+        std::fs::create_dir_all(SEELEN_COMMON.app_temp_dir()).log_error();
+        let helper = SEELEN_COMMON.app_temp_dir().join("newui-update-helper.ps1");
+        if let Err(err) = std::fs::write(&helper, script) {
+            log::error!("Edited updater: could not write the update helper: {err}");
+            return;
+        }
+        let spawned = std::process::Command::new("powershell.exe")
+            .args([
+                "-NoProfile",
+                "-NonInteractive",
+                "-WindowStyle",
+                "Hidden",
+                "-ExecutionPolicy",
+                "Bypass",
+                "-File",
+            ])
+            .arg(&helper)
             .creation_flags(CREATE_NO_WINDOW.0)
             .spawn();
         match spawned {
             Ok(_) => {
-                log::info!("Edited updater: installing {}", installer.display());
+                log::info!("Edited updater: installing (fallback installer {})", installer.display());
                 crate::app::get_app_handle().exit(0);
             }
-            Err(err) => log::error!("Edited updater: could not start the installer: {err}"),
+            Err(err) => log::error!("Edited updater: could not start the update helper: {err}"),
         }
     }
     #[cfg(not(windows))]

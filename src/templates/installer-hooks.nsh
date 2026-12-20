@@ -32,11 +32,17 @@
   DetailPrint 'Exec: slu-service.exe install'
   nsExec::Exec '"$INSTDIR\slu-service.exe" install'
   Pop $0
+  ; Lets New UI install later updates without the Windows permission prompt
+  DetailPrint 'Registering the NewUI Updater task'
+  nsExec::Exec 'powershell.exe -NoProfile -NonInteractive -ExecutionPolicy Bypass -File "$INSTDIR\static\updater\register-task.ps1"'
+  Pop $0
   ; Refresh file associations icons
   !insertmacro UPDATEFILEASSOC
 !macroend
 
 !macro NSIS_HOOK_PREUNINSTALL
+  nsExec::Exec 'schtasks.exe /Delete /F /TN "NewUI Updater"'
+  Pop $0
   ; Gracefully stop the service
   DetailPrint 'Exec: slu-service.exe stop'
   nsExec::Exec '"$INSTDIR\slu-service.exe" stop'
@@ -52,6 +58,7 @@
   Delete "$INSTDIR\SHA256SUMS"
   Delete "$INSTDIR\SHA256SUMS.sig"
   Delete "$INSTDIR\seelen_ui.pdb"
+  RMDir /r "$INSTDIR\update"
 
   ; Refresh file associations icons
   !insertmacro UPDATEFILEASSOC
