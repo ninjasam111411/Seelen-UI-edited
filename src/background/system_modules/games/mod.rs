@@ -31,19 +31,42 @@ impl crate::tauri_handlers::Handlers {
     }
 
     /// The window of a game that was just started: the app in front, if it is a real app
-    /// window (not the desktop, the taskbar or New UI itself).
-    pub fn game_tv_find() -> Option<isize> {
+    /// window (not the desktop, the taskbar or New UI itself) whose program started after the
+    /// game was launched, so an app that was already open (like a browser or chat) is never taken.
+    pub fn game_tv_find(launched_at_ms: f64) -> Option<isize> {
         let window = Window::get_foregrounded();
-        is_game_window(&window).then(|| window.address())
+        if !is_game_window(&window) {
+            return None;
+        }
+        // a few seconds of slack for clocks and launchers that start a moment early
+        let since = (launched_at_ms as u64).saturating_sub(5_000);
+        let started = window.process().started_at_ms().ok()?;
+        (started >= since).then(|| window.address())
     }
 
     /// Shows the game's window without its frame at `rect` (screen pixels), with the room's
     /// window right below it so the room is what shows around the TV. False once the game's
     /// window is gone.
-    pub fn game_tv_place(hwnd: isize, rect: Rect, room: isize) -> Result<bool> {
+    /// `expected` is where it was put last time: if the window is somewhere else now, the user
+    /// moved, resized or maximized it themselves, and it is left alone (false).
+    pub fn game_tv_place(
+        hwnd: isize,
+        rect: Rect,
+        room: isize,
+        expected: Option<Rect>,
+    ) -> Result<bool> {
         let game = Window::from(hwnd);
-        if !game.is_window() {
+        if !game.is_window() || game.is_minimized() {
             return Ok(false);
+        }
+        if let (Some(expected), Ok(now)) = (expected, game.outer_rect()) {
+            let moved = (now.left - expected.left).abs() > 24
+                || (now.top - expected.top).abs() > 24
+                || (now.right - expected.right).abs() > 24
+                || (now.bottom - expected.bottom).abs() > 24;
+            if moved {
+                return Ok(false);
+            }
         }
         // a game that refuses (exclusive full screen, or running as administrator) just stays
         // as it is

@@ -107,6 +107,8 @@
   }
 
   function backToRoom() {
+    // leaving a game on the TV gives its window back as it was
+    tvPlay.stop();
     menu = null;
     sounds.back();
     home.closeMenu();

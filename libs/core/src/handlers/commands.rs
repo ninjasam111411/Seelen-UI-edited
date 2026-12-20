@@ -519,10 +519,10 @@ slu_commands_declaration! {
     GetFolderContent = get_folder_content(path: std::path::PathBuf) -> Vec<(std::path::PathBuf, bool)>,
     // Playing a game on the room's TV: the game's window (found right after launch) is shown
     // without its frame over the TV, and grows to full screen over time.
-    GameTvFind = game_tv_find() -> Option<isize>,
+    GameTvFind = game_tv_find(launched_at_ms: f64) -> Option<isize>,
     GameTvPlace =
         @fallible()
-        game_tv_place(hwnd: isize, rect: Rect, room: isize) -> bool,
+        game_tv_place(hwnd: isize, rect: Rect, room: isize, expected: Option<Rect>) -> bool,
     GameTvRelease = game_tv_release(hwnd: isize, room: isize),
 
     // Windows Manager

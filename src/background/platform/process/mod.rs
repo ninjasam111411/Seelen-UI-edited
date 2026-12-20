@@ -50,6 +50,11 @@ impl Process {
         self.0.is_frozen()
     }
 
+    /// When the process started, in milliseconds since the Unix epoch.
+    pub fn started_at_ms(&self) -> Result<u64> {
+        self.0.started_at_ms()
+    }
+
     /// Forcefully terminates the process, without waiting for it.
     pub fn kill(&self) -> Result<()> {
         self.0.kill()

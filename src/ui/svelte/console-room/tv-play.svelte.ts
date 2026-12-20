@@ -38,6 +38,14 @@ let fraction = $state(TV_ON_WIDTH);
 let gameHwnd: number | null = null;
 let roomHwnd: number | null = null;
 let startedAt = 0;
+let launchedAt = 0;
+/** where the game's window was put last, to notice when the user moves it themselves */
+let lastRect: {
+  left: number;
+  top: number;
+  right: number;
+  bottom: number;
+} | null = null;
 let timer: number | undefined;
 let session = 0;
 
@@ -94,6 +102,7 @@ function stop() {
     }).catch(console.error);
   }
   gameHwnd = null;
+  lastRect = null;
   active = false;
   fraction = TV_ON_WIDTH;
 }
@@ -125,6 +134,7 @@ async function start() {
   if (!tvPlayEnabled()) return;
   stop();
   const mine = ++session;
+  launchedAt = Date.now();
   try {
     roomHwnd = await invoke(SeelenCommand.GetSelfWindowId);
   } catch (e) {
@@ -135,7 +145,9 @@ async function start() {
   while (mine === session && Date.now() < until) {
     let found: number | null = null;
     try {
-      found = await invoke(SeelenCommand.GameTvFind);
+      found = await invoke(SeelenCommand.GameTvFind, {
+        launchedAtMs: launchedAt,
+      });
     } catch (e) {
       console.error(e);
     }

@@ -3,9 +3,12 @@ use std::path::PathBuf;
 use windows::{
     ApplicationModel::AppInfo,
     Win32::{
-        Foundation::HANDLE,
+        Foundation::{FILETIME, HANDLE},
         Storage::Packaging::Appx::GetApplicationUserModelId,
-        System::Threading::{PROCESS_QUERY_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION},
+        System::Threading::{
+            GetProcessTimes, PROCESS_QUERY_INFORMATION,
+            PROCESS_QUERY_LIMITED_INFORMATION,
+        },
     },
 };
 use windows_core::Owned;
@@ -50,6 +53,21 @@ impl NativeProcess {
 
     pub fn is_frozen(&self) -> Result<bool> {
         WindowsApi::is_process_frozen(self.0)
+    }
+
+    /// When the process started, in milliseconds since the Unix epoch.
+    pub fn started_at_ms(&self) -> Result<u64> {
+        let handle = WindowsApi::open_process(PROCESS_QUERY_LIMITED_INFORMATION, false, self.0)?;
+        let (mut created, mut exited, mut kernel, mut user) = (
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+            FILETIME::default(),
+        );
+        unsafe { GetProcessTimes(*handle, &mut created, &mut exited, &mut kernel, &mut user)? };
+        // FILETIME counts 100 ns steps since 1601-01-01
+        let ticks = ((created.dwHighDateTime as u64) << 32) | created.dwLowDateTime as u64;
+        Ok((ticks / 10_000).saturating_sub(11_644_473_600_000))
     }
 
     pub fn kill(&self) -> Result<()> {
