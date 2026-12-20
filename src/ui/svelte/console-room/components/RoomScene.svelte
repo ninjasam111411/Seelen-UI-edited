@@ -42,6 +42,8 @@
     tvHint: string;
     /** zoomed into the TV (while turning on, or just before the room shows again) */
     zoomed: boolean;
+    /** a game plays on the TV: how much of the monitor's width the TV takes (grows over time) */
+    gameFraction?: number | null;
     /** games for the shelf */
     discs: Disc[];
     onTurnOn: () => void;
@@ -61,6 +63,7 @@
     tvTitle,
     tvHint,
     zoomed,
+    gameFraction = null,
     discs,
     onTurnOn,
     onBackground,
@@ -229,7 +232,13 @@
   // ─── zooming into the TV when the console turns on ──────────────────────────────────────────
   const tvRect = $derived(box(quadBox(map.front.tv)));
   // the console on: the view moves up to the TV, which then shows the home menu
-  const zoomTransform = $derived(zoomed ? tvOnView(width, height).transform : "none");
+  const zoomTransform = $derived(
+    gameFraction !== null
+      ? tvOnView(width, height, gameFraction).transform
+      : zoomed
+        ? tvOnView(width, height).transform
+        : "none",
+  );
 
   $effect(() => {
     if (zoomed && view !== "front") {
@@ -634,7 +643,12 @@
   onpointerdown={onRoomDown}
   onwheel={onWheel}
 >
-  <div class="room-zoom" class:room-zoomed={zoomed} style:transform={zoomTransform}>
+  <div
+    class="room-zoom"
+    class:room-zoomed={zoomed && gameFraction === null}
+    class:room-gaming={gameFraction !== null}
+    style:transform={zoomTransform}
+  >
     {#each VIEWS as wall (wall)}
       {#if wall === view || wall === leaving}
         <!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
@@ -1659,5 +1673,12 @@
     display: block;
     position: absolute;
     pointer-events: none;
+  }
+  /* a game plays on the TV: the room stays sharp around it and follows each step slowly */
+  .room-gaming {
+    transition: transform 2s linear;
+  }
+  .room-gaming .wall-picture {
+    filter: brightness(0.8);
   }
 </style>

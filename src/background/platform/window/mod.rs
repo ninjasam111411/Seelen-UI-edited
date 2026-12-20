@@ -176,6 +176,11 @@ impl Window {
         self.0.set_rect(rect)
     }
 
+    /// Hides (or brings back) the title bar and frame, for showing a game edge to edge.
+    pub fn set_borderless(&self, borderless: bool) -> Result<()> {
+        self.0.set_borderless(borderless)
+    }
+
     /// Changes the z-order of the window without moving nor activating it.
     pub fn set_z_order(&self, order: ZOrder) -> Result<()> {
         self.0.set_z_order(order)

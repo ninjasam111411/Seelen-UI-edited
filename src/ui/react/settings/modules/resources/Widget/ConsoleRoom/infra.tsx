@@ -17,6 +17,8 @@ const KEYS = {
   daily: "new-ui.room-daily",
   sound: "new-ui.room-sound",
   motion: "new-ui.room-motion",
+  tvPlay: "new-ui.tv-play",
+  tvGrow: "new-ui.tv-grow",
 };
 
 function nativeStorage(): Storage | null {
@@ -45,6 +47,8 @@ export function ConsoleRoomSettings() {
   const [daily, setDaily] = useState(read(KEYS.daily) === "1");
   const [sound, setSound] = useState(read(KEYS.sound) === "1");
   const [motion, setMotion] = useState(read(KEYS.motion) !== "0");
+  const [tvPlay, setTvPlay] = useState(read(KEYS.tvPlay) !== "0");
+  const [tvGrow, setTvGrow] = useState(read(KEYS.tvGrow) ?? "10");
 
   // keep in step when the room itself changes something
   useEffect(() => {
@@ -102,6 +106,41 @@ export function ConsoleRoomSettings() {
               setSound(value);
               write(KEYS.sound, value ? "1" : "0");
             }}
+          />
+        }
+      />
+      <SettingsOption
+        label={t("room_settings.tv_play")}
+        description={t("room_settings.tv_play_description")}
+        action={
+          <Switch
+            checked={tvPlay}
+            onChange={(value) => {
+              setTvPlay(value);
+              write(KEYS.tvPlay, value ? "1" : "0");
+            }}
+          />
+        }
+      />
+      <SettingsOption
+        label={t("room_settings.tv_grow")}
+        description={t("room_settings.tv_grow_description")}
+        action={
+          <Select
+            style={{ width: 200 }}
+            value={tvGrow}
+            disabled={!tvPlay}
+            onChange={(value: string) => {
+              setTvGrow(value);
+              write(KEYS.tvGrow, value);
+            }}
+            options={[
+              { value: "3", label: t("room_settings.minutes", { 0: 3 }) },
+              { value: "10", label: t("room_settings.minutes", { 0: 10 }) },
+              { value: "20", label: t("room_settings.minutes", { 0: 20 }) },
+              { value: "45", label: t("room_settings.minutes", { 0: 45 }) },
+              { value: "0", label: t("room_settings.stay_on_tv") },
+            ]}
           />
         }
       />

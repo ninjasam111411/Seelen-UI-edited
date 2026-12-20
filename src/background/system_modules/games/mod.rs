@@ -1,9 +1,13 @@
 mod application;
 mod domain;
 
-use seelen_core::system_state::{GamepadState, InstalledGame};
+use seelen_core::{
+    rect::Rect,
+    system_state::{GamepadState, InstalledGame, ZOrder},
+};
 
 use self::application::GamesManager;
+use crate::{error::Result, platform::window::Window};
 
 impl crate::tauri_handlers::Handlers {
     pub fn get_installed_games() -> Vec<InstalledGame> {
@@ -25,6 +29,66 @@ impl crate::tauri_handlers::Handlers {
     pub fn get_gamepad_state() -> Option<GamepadState> {
         GamesManager::instance().gamepad_state()
     }
+
+    /// The window of a game that was just started: the app in front, if it is a real app
+    /// window (not the desktop, the taskbar or New UI itself).
+    pub fn game_tv_find() -> Option<isize> {
+        let window = Window::get_foregrounded();
+        is_game_window(&window).then(|| window.address())
+    }
+
+    /// Shows the game's window without its frame at `rect` (screen pixels), with the room's
+    /// window right below it so the room is what shows around the TV. False once the game's
+    /// window is gone.
+    pub fn game_tv_place(hwnd: isize, rect: Rect, room: isize) -> Result<bool> {
+        let game = Window::from(hwnd);
+        if !game.is_window() {
+            return Ok(false);
+        }
+        // a game that refuses (exclusive full screen, or running as administrator) just stays
+        // as it is
+        let _ = game.set_borderless(true);
+        game.set_rect(&rect)?;
+        let room = Window::from(room);
+        if room.is_window() {
+            let _ = room.place_below(&game);
+        }
+        Ok(true)
+    }
+
+    /// Gives the game its frame back and sends the room back behind everything.
+    pub fn game_tv_release(hwnd: isize, room: isize) {
+        let game = Window::from(hwnd);
+        if game.is_window() {
+            let _ = game.set_borderless(false);
+        }
+        let room = Window::from(room);
+        if room.is_window() {
+            let _ = room.set_z_order(ZOrder::Bottom);
+        }
+    }
+}
+
+/// shells and tool windows that are never a game
+const NOT_GAMES: [&str; 6] = [
+    "Shell_TrayWnd",
+    "Shell_SecondaryTrayWnd",
+    "Progman",
+    "WorkerW",
+    "Windows.UI.Core.CoreWindow",
+    "XamlExplorerHostIslandWindow",
+];
+
+fn is_game_window(window: &Window) -> bool {
+    if !window.is_window() || !window.is_visible() || window.is_minimized() || window.is_desktop() {
+        return false;
+    }
+    if window.process().is_seelen() || NOT_GAMES.contains(&window.class().as_str()) {
+        return false;
+    }
+    window
+        .outer_rect()
+        .is_ok_and(|r| r.right - r.left >= 320 && r.bottom - r.top >= 200)
 }
 
 /// most files a folder shows in the file sorter

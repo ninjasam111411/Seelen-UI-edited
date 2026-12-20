@@ -121,8 +121,8 @@ use windows::{
                 IsZoomed, MSG, PM_REMOVE, PeekMessageW, PostMessageW, SET_WINDOW_POS_FLAGS,
                 SHOW_WINDOW_CMD, SW_SHOWNORMAL, SWP_ASYNCWINDOWPOS, SWP_NOACTIVATE, SWP_NOMOVE,
                 SWP_NOSIZE, SWP_NOZORDER, SendMessageW, SendNotifyMessageW, SetWindowPos,
-                ShowWindow, ShowWindowAsync, TranslateMessage, WINDOW_EX_STYLE, WINDOW_STYLE,
-                WM_SETTINGCHANGE, WS_SIZEBOX, WS_THICKFRAME,
+                SWP_FRAMECHANGED, SetWindowLongW, ShowWindow, ShowWindowAsync, TranslateMessage,
+                WINDOW_EX_STYLE, WINDOW_STYLE, WM_SETTINGCHANGE, WS_SIZEBOX, WS_THICKFRAME,
             },
         },
     },
@@ -381,6 +381,17 @@ impl WindowsApi {
 
     pub fn get_styles(hwnd: HWND) -> WINDOW_STYLE {
         WINDOW_STYLE(unsafe { GetWindowLongW(hwnd, GWL_STYLE) } as u32)
+    }
+
+    /// Replaces the window's styles and makes it redraw its frame.
+    pub fn set_styles(hwnd: HWND, styles: WINDOW_STYLE) -> Result<()> {
+        unsafe { SetWindowLongW(hwnd, GWL_STYLE, styles.0 as i32) };
+        Self::set_position(
+            hwnd,
+            None,
+            &RECT::default(),
+            SWP_NOMOVE | SWP_NOSIZE | SWP_FRAMECHANGED,
+        )
     }
 
     pub fn get_ex_styles(hwnd: HWND) -> WINDOW_EX_STYLE {

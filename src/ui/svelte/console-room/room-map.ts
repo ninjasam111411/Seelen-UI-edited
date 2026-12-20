@@ -170,7 +170,16 @@ export function roomFit(width: number, height: number) {
  * The view moved up to the TV while the console is on: `transform` for the room (with its origin
  * at the top left) and the TV screen's box on the monitor after it.
  */
-export function tvOnView(width: number, height: number) {
+export function tvOnView(
+  width: number,
+  height: number,
+  widthFraction = TV_ON_WIDTH,
+) {
+  // 0 at the usual TV view, 1 when the TV fills the monitor (a game played on it)
+  const closer = Math.max(
+    0,
+    Math.min(1, (widthFraction - TV_ON_WIDTH) / (1 - TV_ON_WIDTH)),
+  );
   const fit = roomFit(width, height);
   const xs = ROOM_MAP.front.tv.map((p) => p[0]);
   const ys = ROOM_MAP.front.tv.map((p) => p[1]);
@@ -181,10 +190,13 @@ export function tvOnView(width: number, height: number) {
   const w = right - left;
   const h = bottom - top;
   // as wide as asked, unless that makes it too tall for the monitor
-  const zoom = Math.min((width * TV_ON_WIDTH) / w, (height * 0.9) / h);
+  const zoom = Math.min(
+    (width * widthFraction) / w,
+    (height * (0.9 + 0.1 * closer)) / h,
+  );
   // the TV a little above the middle, so the top of the stand shows below it
   const tx = width / 2 - (left + w / 2) * zoom;
-  const ty = height * 0.48 - (top + h / 2) * zoom;
+  const ty = height * (0.48 + 0.02 * closer) - (top + h / 2) * zoom;
   return {
     transform: `translate(${tx}px, ${ty}px) scale(${zoom})`,
     screen: {

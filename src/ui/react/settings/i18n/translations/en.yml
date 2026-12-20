@@ -506,3 +506,9 @@ room_settings:
   sound_description: Quiet background sound for each room, like a crackling fire or rain. Stops while the TV is on.
   motion: Moving effects
   motion_description: Snow, rain, bubbles, fireflies and the like. Turn off to save power.
+  tv_play: Play games on the TV
+  tv_play_description: A game you start from the room shows on the room's TV without its window frame, with the room around it.
+  tv_grow: Time until full screen
+  tv_grow_description: The view slowly moves in until the game fills the monitor, like leaning in.
+  minutes: "{{0}} minutes"
+  stay_on_tv: Stay on the TV

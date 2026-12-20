@@ -10,6 +10,7 @@
   import GameCover from "./components/GameCover.svelte";
   import RoomScene from "./components/RoomScene.svelte";
   import { tvOnView } from "./room-map.ts";
+  import { tvPlay } from "./tv-play.svelte.ts";
   import { sounds } from "./sounds.ts";
   import { startController, type PadButton } from "./controller.svelte.ts";
 
@@ -307,7 +308,8 @@
   <RoomScene
       tvTitle={$t("title")}
       tvHint={$t("turn_on")}
-      zoomed={roomZoomed}
+      zoomed={roomZoomed || tvPlay.active}
+      gameFraction={tvPlay.active ? tvPlay.fraction : null}
       discs={home.gameDiscs}
       onTurnOn={() => turnOn()}
       drawerLabel={(drawer) => $t(`drawers.${drawer}`)}

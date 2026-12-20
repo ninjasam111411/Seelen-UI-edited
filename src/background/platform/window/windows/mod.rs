@@ -23,7 +23,8 @@ use windows::{
             WindowsAndMessaging::{
                 HWND_BOTTOM, HWND_NOTOPMOST, HWND_TOP, HWND_TOPMOST, SET_WINDOW_POS_FLAGS,
                 SHOW_WINDOW_CMD, SW_FORCEMINIMIZE, SW_HIDE, SW_MAXIMIZE, SW_MINIMIZE, SW_NORMAL,
-                SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE, WS_EX_TOPMOST, WS_SIZEBOX,
+                SW_RESTORE, SW_SHOW, SW_SHOWNOACTIVATE, WM_CLOSE, WS_CAPTION, WS_EX_TOPMOST,
+                WS_MAXIMIZEBOX, WS_MINIMIZEBOX, WS_SIZEBOX, WS_SYSMENU, WS_THICKFRAME,
             },
         },
     },
@@ -209,6 +210,20 @@ impl NativeWindow {
                 flags: flags.0,
             })
         }
+    }
+
+    pub fn set_borderless(&self, borderless: bool) -> Result<()> {
+        let frame = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
+        let styles = WindowsApi::get_styles(self.0);
+        let next = if borderless {
+            styles & !frame
+        } else {
+            styles | frame
+        };
+        if next == styles {
+            return Ok(());
+        }
+        WindowsApi::set_styles(self.0, next)
     }
 
     pub fn set_z_order(&self, order: ZOrder) -> Result<()> {

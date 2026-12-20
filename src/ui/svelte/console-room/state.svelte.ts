@@ -1,5 +1,17 @@
-import { invoke, SeelenCommand, SeelenEvent, Settings, subscribe, Widget } from "@seelen-ui/lib";
-import { FolderType, type InstalledGame, type StartMenuItem } from "@seelen-ui/lib/types";
+import {
+  invoke,
+  SeelenCommand,
+  SeelenEvent,
+  Settings,
+  subscribe,
+  Widget,
+} from "@seelen-ui/lib";
+import { tvPlay } from "./tv-play.svelte.ts";
+import {
+  FolderType,
+  type InstalledGame,
+  type StartMenuItem,
+} from "@seelen-ui/lib/types";
 import { lazyRune } from "libs/ui/svelte/utils/LazyRune.svelte.ts";
 import { monitors } from "libs/ui/svelte/runes/monitors.svelte.ts";
 import { get } from "svelte/store";
@@ -41,7 +53,15 @@ export interface Disc {
   hidden?: boolean;
 }
 
-export type DrawerId = "apps" | "desktop" | "documents" | "downloads" | "pictures" | "music" | "videos" | "recent";
+export type DrawerId =
+  | "apps"
+  | "desktop"
+  | "documents"
+  | "downloads"
+  | "pictures"
+  | "music"
+  | "videos"
+  | "recent";
 
 export interface LibraryEntry {
   id: string;
@@ -151,7 +171,9 @@ Settings.onChange((s) => (settings.value = s));
 const games = lazyRune(() => invoke(SeelenCommand.GetInstalledGames));
 
 /** apps and shortcuts in Media folders (e.g. C:\Media), shown on the Media tab by themselves */
-const mediaFolderItems = lazyRune(() => invoke(SeelenCommand.GetMediaFolderItems));
+const mediaFolderItems = lazyRune(() =>
+  invoke(SeelenCommand.GetMediaFolderItems),
+);
 
 const startMenuItems = lazyRune(() => invoke(SeelenCommand.GetStartMenuItems));
 subscribe(SeelenEvent.StartMenuItemsChanged, startMenuItems.setByPayload);
@@ -218,28 +240,32 @@ let toast = $state<string | null>(null);
 let toastTimer: ReturnType<typeof setTimeout> | undefined;
 
 /** what is being dragged: a disc from the row or an entry from the library */
-let dragging = $state<{ disc: Disc | null; entry: LibraryEntry | null; x: number; y: number } | null>(null);
+let dragging = $state<{
+  disc: Disc | null;
+  entry: LibraryEntry | null;
+  x: number;
+  y: number;
+} | null>(null);
 let dropTarget = $state<"console" | "maker" | null>(null);
 
 const gameDiscs = $derived(
-  (games.value as InstalledGame[]).map(
-    (game): Disc => ({
-      id: game.id,
-      title: game.name,
-      source: SOURCE_LABELS[game.source] ?? game.source,
-      cover: game.cover ?? null,
-      hero: game.hero ?? null,
-      icon: game.icon ?? null,
-      logo: game.logo ?? null,
-      iconPath: game.executable ?? (game.source === "Shortcut" ? game.launch : null),
-      iconUmid: game.umid ?? null,
-      // downloaded games are started from their own folder, as many need it
-      launch: /\.exe$/i.test(game.launch)
-        ? { type: "exe", path: game.launch, args: game.launchArgs ?? null }
-        : { type: "uri", uri: game.launch },
-      burned: false,
-    }),
-  ),
+  (games.value as InstalledGame[]).map((game): Disc => ({
+    id: game.id,
+    title: game.name,
+    source: SOURCE_LABELS[game.source] ?? game.source,
+    cover: game.cover ?? null,
+    hero: game.hero ?? null,
+    icon: game.icon ?? null,
+    logo: game.logo ?? null,
+    iconPath:
+      game.executable ?? (game.source === "Shortcut" ? game.launch : null),
+    iconUmid: game.umid ?? null,
+    // downloaded games are started from their own folder, as many need it
+    launch: /\.exe$/i.test(game.launch)
+      ? { type: "exe", path: game.launch, args: game.launchArgs ?? null }
+      : { type: "uri", uri: game.launch },
+    burned: false,
+  })),
 );
 
 /** apps like Discord and Chrome from the start menu, and the ones added by hand */
@@ -250,12 +276,18 @@ const mediaDiscs = $derived.by((): Disc[] => {
     const key = normalizeName(entry.title);
     if (seen.has(key)) return;
     seen.add(key);
-    found.push({ ...entryToDisc(entry), id: `media:${entry.id}`, source: translate("app") });
+    found.push({
+      ...entryToDisc(entry),
+      id: `media:${entry.id}`,
+      source: translate("app"),
+    });
   };
   // things put in a Media folder come first: they were put there on purpose
-  for (const path of mediaFolderItems.value as string[]) add(mediaFolderEntry(path));
+  for (const path of mediaFolderItems.value as string[])
+    add(mediaFolderEntry(path));
   for (const item of startMenuItems.value as StartMenuItem[]) {
-    if (MEDIA_APP_NAMES.has(normalizeName(item.display_name))) add(startMenuEntry(item));
+    if (MEDIA_APP_NAMES.has(normalizeName(item.display_name)))
+      add(startMenuEntry(item));
   }
   custom.media.forEach(add);
   return found;
@@ -275,7 +307,8 @@ function customized(list: Disc[]): Disc[] {
 /** like a console: favorites first, then the most recently played, then the rest by name */
 function consoleOrder(a: Disc, b: Disc): number {
   if (a.favorite !== b.favorite) return a.favorite ? -1 : 1;
-  const played = (custom.lastPlayed[b.id] ?? 0) - (custom.lastPlayed[a.id] ?? 0);
+  const played =
+    (custom.lastPlayed[b.id] ?? 0) - (custom.lastPlayed[a.id] ?? 0);
   if (played !== 0) return played;
   return a.title.localeCompare(b.title, undefined, { sensitivity: "base" });
 }
@@ -285,10 +318,16 @@ const gameBurned = $derived(burned.filter((d) => d.shelf !== "media"));
 const mediaBurned = $derived(burned.filter((d) => d.shelf === "media"));
 
 const everyDisc = $derived(
-  customized(tab === "media" ? [...mediaDiscs, ...mediaBurned] : [...gameDiscs, ...gameBurned]),
+  customized(
+    tab === "media"
+      ? [...mediaDiscs, ...mediaBurned]
+      : [...gameDiscs, ...gameBurned],
+  ),
 );
 
-const allDiscs = $derived(everyDisc.filter((d) => showHidden || !d.hidden).sort(consoleOrder));
+const allDiscs = $derived(
+  everyDisc.filter((d) => showHidden || !d.hidden).sort(consoleOrder),
+);
 
 /** the games for the room's shelf, whatever tab the menu was left on */
 const shelfGames = $derived(
@@ -297,7 +336,9 @@ const shelfGames = $derived(
     .sort(consoleOrder),
 );
 const hiddenCount = $derived(everyDisc.filter((d) => d.hidden).length);
-const selected = $derived(allDiscs.find((d) => d.id === selectedId) ?? allDiscs[0] ?? null);
+const selected = $derived(
+  allDiscs.find((d) => d.id === selectedId) ?? allDiscs[0] ?? null,
+);
 
 // ─── Window ───────────────────────────────────────────────────────────────────
 
@@ -309,7 +350,9 @@ $effect.root(() => {
     if (!monitor) return;
     const rect = $state.snapshot(monitor.rect);
     const place = () => Widget.self.setPosition(rect).catch(console.error);
-    place().then(() => Widget.self.show()).catch(console.error);
+    place()
+      .then(() => Widget.self.show())
+      .catch(console.error);
 
     // Moving onto a monitor with another scale makes Windows resize the window after it was
     // placed, so a strip of the room showed on the next monitor: place it again once that
@@ -359,10 +402,19 @@ function loadBurned(): Disc[] {
 }
 
 function loadCustom(): Customizations {
-  const empty: Customizations = { favorites: [], hidden: [], names: {}, covers: {}, lastPlayed: {}, media: [] };
+  const empty: Customizations = {
+    favorites: [],
+    hidden: [],
+    names: {},
+    covers: {},
+    lastPlayed: {},
+    media: [],
+  };
   try {
     const raw = localStorage.getItem(CUSTOM_STORAGE_KEY);
-    return raw ? { ...empty, ...(JSON.parse(raw) as Partial<Customizations>) } : empty;
+    return raw
+      ? { ...empty, ...(JSON.parse(raw) as Partial<Customizations>) }
+      : empty;
   } catch {
     return empty;
   }
@@ -371,7 +423,10 @@ function loadCustom(): Customizations {
 function saveCustom() {
   scheduleBackup();
   try {
-    localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify($state.snapshot(custom)));
+    localStorage.setItem(
+      CUSTOM_STORAGE_KEY,
+      JSON.stringify($state.snapshot(custom)),
+    );
   } catch (e) {
     console.error("Could not save game changes", e);
     showToast(translate("save_failed"));
@@ -403,7 +458,10 @@ async function fileToCover(file: File): Promise<string> {
 function saveBurned() {
   scheduleBackup();
   try {
-    localStorage.setItem(BURNED_STORAGE_KEY, JSON.stringify($state.snapshot(burned)));
+    localStorage.setItem(
+      BURNED_STORAGE_KEY,
+      JSON.stringify($state.snapshot(burned)),
+    );
   } catch (e) {
     console.error("Could not save discs", e);
   }
@@ -432,22 +490,37 @@ function writeBackup() {
     custom: $state.snapshot(custom),
     burned: $state.snapshot(burned),
   });
-  invoke(SeelenCommand.WriteFile, { filename: BACKUP_FILE, content }).catch(console.error);
+  invoke(SeelenCommand.WriteFile, { filename: BACKUP_FILE, content }).catch(
+    console.error,
+  );
 }
 
 async function restoreBackup() {
-  const empty = !localStorage.getItem(CUSTOM_STORAGE_KEY) && !localStorage.getItem(BURNED_STORAGE_KEY);
+  const empty =
+    !localStorage.getItem(CUSTOM_STORAGE_KEY) &&
+    !localStorage.getItem(BURNED_STORAGE_KEY);
   try {
     if (empty) {
-      const raw = await invoke(SeelenCommand.ReadFile, { filename: BACKUP_FILE });
-      const backup = JSON.parse(raw) as { custom?: Partial<Customizations>; burned?: Disc[] };
+      const raw = await invoke(SeelenCommand.ReadFile, {
+        filename: BACKUP_FILE,
+      });
+      const backup = JSON.parse(raw) as {
+        custom?: Partial<Customizations>;
+        burned?: Disc[];
+      };
       if (backup.custom) {
         custom = { ...custom, ...backup.custom };
-        localStorage.setItem(CUSTOM_STORAGE_KEY, JSON.stringify($state.snapshot(custom)));
+        localStorage.setItem(
+          CUSTOM_STORAGE_KEY,
+          JSON.stringify($state.snapshot(custom)),
+        );
       }
       if (Array.isArray(backup.burned)) {
         burned = backup.burned;
-        localStorage.setItem(BURNED_STORAGE_KEY, JSON.stringify($state.snapshot(burned)));
+        localStorage.setItem(
+          BURNED_STORAGE_KEY,
+          JSON.stringify($state.snapshot(burned)),
+        );
       }
     }
   } catch {
@@ -465,7 +538,8 @@ function fileName(path: string): string {
   return (parts[parts.length - 1] ?? path).replace(/\.lnk$/i, "");
 }
 
-const translate = (key: string, vars?: Record<string, string>) => get(t)(key, vars);
+const translate = (key: string, vars?: Record<string, string>) =>
+  get(t)(key, vars);
 
 function showToast(text: string) {
   toast = text;
@@ -476,11 +550,16 @@ function showToast(text: string) {
 function sameLaunch(a: LaunchSpec, b: LaunchSpec): boolean {
   if (a.type !== b.type) return false;
   if (a.type === "uri" && b.type === "uri") return a.uri === b.uri;
-  if (a.type === "exe" && b.type === "exe") return a.path.toLowerCase() === b.path.toLowerCase();
+  if (a.type === "exe" && b.type === "exe")
+    return a.path.toLowerCase() === b.path.toLowerCase();
   if (a.type === "app" && b.type === "app") {
-    return (!!a.umid && a.umid === b.umid) || a.path.toLowerCase() === b.path.toLowerCase();
+    return (
+      (!!a.umid && a.umid === b.umid) ||
+      a.path.toLowerCase() === b.path.toLowerCase()
+    );
   }
-  if (a.type === "file" && b.type === "file") return a.path.toLowerCase() === b.path.toLowerCase();
+  if (a.type === "file" && b.type === "file")
+    return a.path.toLowerCase() === b.path.toLowerCase();
   return false;
 }
 
@@ -521,14 +600,21 @@ function mediaFolderEntry(path: string): LibraryEntry {
   const file = parts[parts.length - 1] ?? path;
   const isExe = /\.exe$/i.test(file);
   // a program found inside a folder is named after its folder
-  const inFolder = isExe && parts.length >= 3 && !/^media$/i.test(parts[parts.length - 2] ?? "");
-  const title = inFolder ? parts[parts.length - 2]! : file.replace(/\.(lnk|url|exe|appref-ms)$/i, "");
+  const inFolder =
+    isExe &&
+    parts.length >= 3 &&
+    !/^media$/i.test(parts[parts.length - 2] ?? "");
+  const title = inFolder
+    ? parts[parts.length - 2]!
+    : file.replace(/\.(lnk|url|exe|appref-ms)$/i, "");
   return {
     id: path,
     title,
     iconPath: path,
     iconUmid: null,
-    launch: isExe ? { type: "exe" as const, path } : { type: "file" as const, path },
+    launch: isExe
+      ? { type: "exe" as const, path }
+      : { type: "file" as const, path },
   };
 }
 
@@ -551,7 +637,10 @@ function entryToDisc(entry: LibraryEntry): Disc {
   return {
     id: entry.id,
     title: entry.title,
-    source: entry.launch.type === "file" ? translate("source_file") : translate("source_app"),
+    source:
+      entry.launch.type === "file"
+        ? translate("source_file")
+        : translate("source_app"),
     cover: null,
     hero: null,
     iconPath: entry.iconPath,
@@ -588,6 +677,8 @@ async function play(disc: Disc, withInsert = false) {
     playing = null;
     return;
   }
+  // the game shows on the room's TV (and slowly fills the monitor)
+  tvPlay.start();
   // the game opens on top of this window; keep the "starting" screen a moment, then go back to
   // the idle screen
   await wait(5000);
@@ -607,7 +698,11 @@ async function burn(entry: LibraryEntry) {
   burning = entry.title;
   sounds.insert();
   await wait(1300);
-  const disc: Disc = { ...entryToDisc(entry), id: `burned:${crypto.randomUUID()}`, burned: true };
+  const disc: Disc = {
+    ...entryToDisc(entry),
+    id: `burned:${crypto.randomUUID()}`,
+    burned: true,
+  };
   burned.push(disc);
   saveBurned();
   // a new disc goes to the front of the shelf, where it can be seen
@@ -650,11 +745,15 @@ async function loadDrawer(drawer: DrawerId) {
   if (drawer === "apps") {
     drawerEntries = (startMenuItems.value as StartMenuItem[])
       .map(startMenuEntry)
-      .sort((a, b) => a.title.localeCompare(b.title, undefined, { sensitivity: "base" }));
+      .sort((a, b) =>
+        a.title.localeCompare(b.title, undefined, { sensitivity: "base" }),
+      );
     return;
   }
 
-  const paths = await invoke(SeelenCommand.GetUserFolderContent, { folderType: DRAWER_FOLDERS[drawer] });
+  const paths = await invoke(SeelenCommand.GetUserFolderContent, {
+    folderType: DRAWER_FOLDERS[drawer],
+  });
   if (openDrawer !== drawer) return;
   drawerEntries = paths.map((path) => ({
     id: path,
@@ -673,7 +772,11 @@ function openLibrary(drawer?: DrawerId) {
 
 // ─── Drag & drop ──────────────────────────────────────────────────────────────
 
-function startDrag(source: { disc?: Disc; entry?: LibraryEntry }, x: number, y: number) {
+function startDrag(
+  source: { disc?: Disc; entry?: LibraryEntry },
+  x: number,
+  y: number,
+) {
   if (phase !== "idle") return;
   dragging = { disc: source.disc ?? null, entry: source.entry ?? null, x, y };
 }
@@ -682,8 +785,11 @@ function moveDrag(x: number, y: number) {
   if (!dragging) return;
   dragging.x = x;
   dragging.y = y;
-  const element = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop]");
-  dropTarget = (element?.dataset.drop as "console" | "maker" | undefined) ?? null;
+  const element = document
+    .elementFromPoint(x, y)
+    ?.closest<HTMLElement>("[data-drop]");
+  dropTarget =
+    (element?.dataset.drop as "console" | "maker" | undefined) ?? null;
 }
 
 function endDrag() {
@@ -694,7 +800,8 @@ function endDrag() {
   if (!current) return;
 
   if (target === "console") {
-    const disc = current.disc ?? (current.entry ? entryToDisc(current.entry) : null);
+    const disc =
+      current.disc ?? (current.entry ? entryToDisc(current.entry) : null);
     if (disc) play(disc, true);
   } else if (target === "maker") {
     if (current.entry) {
@@ -772,7 +879,8 @@ class ConsoleHomeState {
   };
   isInMedia = (entryId: string) => custom.media.some((m) => m.id === entryId);
   /** whether a Media tab disc was added by hand (and so can be removed) */
-  isAddedMedia = (discId: string) => custom.media.some((m) => `media:${m.id}` === discId);
+  isAddedMedia = (discId: string) =>
+    custom.media.some((m) => `media:${m.id}` === discId);
   removeFromMedia = (discId: string) => {
     custom.media = custom.media.filter((m) => `media:${m.id}` !== discId);
     saveCustom();
@@ -793,7 +901,8 @@ class ConsoleHomeState {
       0,
       allDiscs.findIndex((d) => d.id === selected?.id),
     );
-    const next = allDiscs[Math.min(allDiscs.length - 1, Math.max(0, index + step))];
+    const next =
+      allDiscs[Math.min(allDiscs.length - 1, Math.max(0, index + step))];
     if (next) this.select(next.id);
   };
   toggleFavorite = (id: string) => {
