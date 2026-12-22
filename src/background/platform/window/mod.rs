@@ -176,8 +176,9 @@ impl Window {
         self.0.set_rect(rect)
     }
 
-    /// Hides (or brings back) the title bar and frame, for showing a game edge to edge.
-    pub fn set_borderless(&self, borderless: bool) -> Result<()> {
+    /// Hides (or brings back) the title bar and frame, for showing a game edge to edge. True
+    /// when the window changed (false: it already was that way).
+    pub fn set_borderless(&self, borderless: bool) -> Result<bool> {
         self.0.set_borderless(borderless)
     }
 

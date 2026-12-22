@@ -212,7 +212,7 @@ impl NativeWindow {
         }
     }
 
-    pub fn set_borderless(&self, borderless: bool) -> Result<()> {
+    pub fn set_borderless(&self, borderless: bool) -> Result<bool> {
         let frame = WS_CAPTION | WS_THICKFRAME | WS_SYSMENU | WS_MINIMIZEBOX | WS_MAXIMIZEBOX;
         let styles = WindowsApi::get_styles(self.0);
         let next = if borderless {
@@ -221,9 +221,10 @@ impl NativeWindow {
             styles | frame
         };
         if next == styles {
-            return Ok(());
+            return Ok(false);
         }
-        WindowsApi::set_styles(self.0, next)
+        WindowsApi::set_styles(self.0, next)?;
+        Ok(true)
     }
 
     pub fn set_z_order(&self, order: ZOrder) -> Result<()> {

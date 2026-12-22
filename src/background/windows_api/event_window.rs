@@ -175,7 +175,6 @@ impl BgWindowProc {
                 return LRESULT(0);
             }
 
-
             // Handle session change notifications to pause background processing
             // when the session is locked or user switches
             if msg == WM_WTSSESSION_CHANGE {

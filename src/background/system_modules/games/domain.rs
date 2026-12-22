@@ -662,11 +662,13 @@ pub fn itch_search_match(html: &str, name: &str) -> Option<String> {
 /// The arguments a .bat script passes to `exe_name` (`start "" "Game.exe" -flag %*` gives
 /// `-flag`), when it runs it with some. Script variables (`%*`, `%1`...) are left out.
 pub fn bat_args_for(script: &str, exe_name: &str) -> Option<String> {
-    let exe_lower = exe_name.to_lowercase();
+    // ASCII-only lowering keeps byte positions the same in `line` and `lower` (full Unicode
+    // lowering can change lengths, and cutting `line` there could crash)
+    let exe_lower = exe_name.to_ascii_lowercase();
     script.lines().find_map(|line| {
-        let lower = line.to_lowercase();
+        let lower = line.to_ascii_lowercase();
         let at = lower.find(&exe_lower)?;
-        let mut rest = &line[at + exe_name.len()..];
+        let mut rest = line.get(at + exe_lower.len()..)?;
         rest = rest.strip_prefix('"').unwrap_or(rest);
         let args: Vec<&str> = rest
             .split_whitespace()

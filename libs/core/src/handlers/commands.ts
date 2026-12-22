@@ -129,7 +129,6 @@ export enum SeelenCommand {
   GetMediaFolderItems = "get_media_folder_items",
   GetFolderContent = "get_folder_content",
   GameTvFind = "game_tv_find",
-  GameTvPlace = "game_tv_place",
   GameTvRelease = "game_tv_release",
   GameTvShow = "game_tv_show",
   AcceptFileDrops = "accept_file_drops",

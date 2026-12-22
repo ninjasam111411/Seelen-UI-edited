@@ -7,11 +7,11 @@ use seelen_core::{
 };
 
 use self::application::GamesManager;
-use crate::{error::Result, platform::window::Window, utils::lock_free::TracedMutex};
-
-/// The z-order last set for the live picture: (room, game, bar covered), so it is only changed
-/// when it needs to, not on every frame.
-static TV_LAYERS: TracedMutex<Option<(isize, isize, bool)>> = TracedMutex::new(None);
+use crate::{
+    error::Result,
+    platform::window::{Window, WindowState},
+    utils::lock_free::TracedMutex,
+};
 
 impl crate::tauri_handlers::Handlers {
     pub fn get_installed_games() -> Vec<InstalledGame> {
@@ -48,100 +48,92 @@ impl crate::tauri_handlers::Handlers {
         (started >= since).then(|| window.address())
     }
 
-    /// Shows the game's window without its frame at `rect` (screen pixels), with the room's
-    /// window right below it so the room is what shows around the TV. False once the game's
-    /// window is gone.
-    /// `expected` is where it was put last time: if the window is somewhere else now, the user
-    /// moved, resized or maximized it themselves, and it is left alone (false).
-    pub fn game_tv_place(
-        hwnd: isize,
-        rect: Rect,
-        room: isize,
-        expected: Option<Rect>,
-    ) -> Result<bool> {
-        let game = Window::from(hwnd);
-        if !game.is_window() || game.is_minimized() {
-            return Ok(false);
-        }
-        if let (Some(expected), Ok(now)) = (expected, game.outer_rect()) {
-            let moved = (now.left - expected.left).abs() > 24
-                || (now.top - expected.top).abs() > 24
-                || (now.right - expected.right).abs() > 24
-                || (now.bottom - expected.bottom).abs() > 24;
-            if moved {
-                return Ok(false);
-            }
-        }
-        // a game that refuses (exclusive full screen, or running as administrator) just stays
-        // as it is
-        let _ = game.set_borderless(true);
-        game.set_rect(&rect)?;
-        let room = Window::from(room);
-        if room.is_window() {
-            let _ = room.place_below(&game);
-        }
-        Ok(true)
-    }
-
     /// The live picture way of playing on the TV: the game is made borderless and full size
     /// once, the room's window goes on top of it (the room lets clicks through to the game) and
     /// shows a live picture of the game on its TV at `rect`. The top bar stays above the room
     /// until `cover_bar`. With `rect` None the picture is done: the room goes back behind and
     /// the game itself fills the monitor. False once the game is gone.
-    pub fn game_tv_show(hwnd: isize, room: isize, rect: Option<Rect>, cover_bar: bool) -> Result<bool> {
+    /// While another app is in front (the user switched away), nothing is kept on top of it.
+    pub fn game_tv_show(
+        hwnd: isize,
+        room: isize,
+        rect: Option<Rect>,
+        cover_bar: bool,
+    ) -> Result<bool> {
         let game = Window::from(hwnd);
         let room_window = Window::from(room);
         if !game.is_window() || !room_window.is_window() {
             #[cfg(windows)]
             application::windows_tv::hide();
+            *TV_LAYERS.lock() = None;
             return Ok(false);
         }
-        // once: no frame, and the size of the room's monitor
-        let full = room_window.outer_rect()?;
-        if game.outer_rect().ok().as_ref() != Some(&full) {
-            let _ = game.set_borderless(true);
-            game.set_rect(&full)?;
-        }
-        match rect {
-            Some(rect) => {
-                let layers = Some((room, hwnd, cover_bar));
-                let changed = *TV_LAYERS.lock() != layers;
+        take_game(&game, &room_window)?;
+
+        let front = Window::get_foregrounded();
+        let in_front =
+            front.address() == hwnd || front.process().is_seelen() || front.is_desktop();
+        let layers = match (&rect, in_front) {
+            (_, false) => Layers::Away,
+            (Some(_), true) => Layers::Picture(cover_bar),
+            (None, true) => Layers::Full,
+        };
+        let changed = {
+            let mut last = TV_LAYERS.lock();
+            let changed = *last != Some((room, hwnd, layers));
+            *last = Some((room, hwnd, layers));
+            changed
+        };
+        match layers {
+            Layers::Away => {
                 if changed {
+                    #[cfg(windows)]
+                    application::windows_tv::hide();
+                    let _ = room_window.set_z_order(ZOrder::NoTopMost);
+                    let _ = room_window.set_z_order(ZOrder::Bottom);
+                    let _ = game.set_z_order(ZOrder::NoTopMost);
+                }
+            }
+            Layers::Picture(cover_bar) => {
+                if changed {
+                    let _ = game.set_z_order(ZOrder::NoTopMost);
                     let _ = room_window.set_z_order(ZOrder::TopMost);
                     if !cover_bar {
                         raise_top_bars();
                     }
-                    *TV_LAYERS.lock() = layers;
                 }
                 #[cfg(windows)]
-                application::windows_tv::show(room, hwnd, &rect)?;
+                application::windows_tv::show(room, hwnd, rect.as_ref().ok_or("no picture")?)?;
             }
-            None => {
-                // full screen reached (marked with the game's handle negated): done only once
-                let done = Some((room, -hwnd, true));
-                if *TV_LAYERS.lock() != done {
+            Layers::Full => {
+                if changed {
                     #[cfg(windows)]
                     application::windows_tv::hide();
                     let _ = room_window.set_z_order(ZOrder::NoTopMost);
                     let _ = room_window.set_z_order(ZOrder::Bottom);
                     // the game covers the top bar while it plays
                     let _ = game.set_z_order(ZOrder::TopMost);
-                    *TV_LAYERS.lock() = done;
                 }
             }
         }
         Ok(true)
     }
 
-    /// Gives the game its frame back and sends the room back behind everything.
+    /// Gives the game back its own frame and size, and sends the room back behind everything.
     pub fn game_tv_release(hwnd: isize, room: isize) {
         *TV_LAYERS.lock() = None;
         #[cfg(windows)]
         application::windows_tv::hide();
+        let taken = TV_GAME.lock().take();
         let game = Window::from(hwnd);
         if game.is_window() {
             let _ = game.set_z_order(ZOrder::NoTopMost);
-            let _ = game.set_borderless(false);
+            if let Some(taken) = taken.filter(|t| t.hwnd == hwnd) {
+                if taken.removed_frame {
+                    let _ = game.set_borderless(false);
+                }
+                let _ = game.set_rect(&taken.rect);
+            }
         }
         let room = Window::from(room);
         if room.is_window() {
@@ -151,12 +143,71 @@ impl crate::tauri_handlers::Handlers {
     }
 }
 
+/// What is on top while a game plays on the TV.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Layers {
+    /// another app is in front: nothing is kept on top
+    Away,
+    /// the room with the live picture on top (true: it covers the top bar too)
+    Picture(bool),
+    /// the game itself on top
+    Full,
+}
+
+/// The z-order last set: (room, game, layers), so it is only changed when it needs to, not on
+/// every frame.
+static TV_LAYERS: TracedMutex<Option<(isize, isize, Layers)>> = TracedMutex::new(None);
+
+/// The game being shown on the TV, with what it was like before, to give it back.
+static TV_GAME: TracedMutex<Option<TakenGame>> = TracedMutex::new(None);
+
+struct TakenGame {
+    hwnd: isize,
+    /// where it was before
+    rect: Rect,
+    /// it had a frame that was taken off
+    removed_frame: bool,
+}
+
+/// True for the window of the game playing on the TV (sized by the room: nothing else should
+/// move it).
+pub fn is_tv_game(hwnd: isize) -> bool {
+    TV_GAME.lock().as_ref().is_some_and(|t| t.hwnd == hwnd)
+}
+
+/// The first time a game is shown: no frame, and the size of the room's monitor. Done once, so
+/// the game never changes size again (games reload when they do).
+fn take_game(game: &Window, room: &Window) -> Result<()> {
+    let hwnd = game.address();
+    if is_tv_game(hwnd) {
+        return Ok(());
+    }
+    let rect = game.outer_rect()?;
+    // a game that refuses (exclusive full screen, or running as administrator) stays as it is
+    let removed_frame = game.set_borderless(true).unwrap_or(false);
+    *TV_GAME.lock() = Some(TakenGame {
+        hwnd,
+        rect,
+        removed_frame,
+    });
+    let full = room.outer_rect()?;
+    if game.outer_rect().ok().as_ref() != Some(&full) {
+        game.set_rect(&full)?;
+    }
+    Ok(())
+}
+
 /// New UI's top bars back above everything (they stay visible over the room until the game's
 /// picture reaches them).
 fn raise_top_bars() {
     if let Ok(windows) = Window::enumerate() {
         for window in windows {
             if window.title() == "Fancy Toolbar" && window.process().is_seelen() {
+                // the bar hides itself over full screen apps, like the game behind the room:
+                // shown again here, as it is not covered yet
+                if !window.is_visible() {
+                    let _ = window.set_state_async(WindowState::ShownNoActivate);
+                }
                 let _ = window.set_z_order(ZOrder::TopMost);
             }
         }

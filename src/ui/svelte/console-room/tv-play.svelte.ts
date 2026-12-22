@@ -13,8 +13,8 @@ const FIND_EVERY_MS = 1000;
 const FIND_FOR_MS = 90_000;
 /** how often the picture is moved while growing (about 20 times a second) */
 const FRAME_MS = 50;
-/** how often to check the game is still open once it fills the monitor */
-const WATCH_MS = 2000;
+/** how often to check on the game once it fills the monitor (still open, still in front) */
+const WATCH_MS = 500;
 
 const ENABLED_KEY = "new-ui.tv-play";
 const GROW_KEY = "new-ui.tv-grow";

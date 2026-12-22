@@ -287,6 +287,10 @@ fn now_millis() -> i64 {
 /// Moves a maximized window that ignored the space reserved for the toolbar and the dock (it
 /// would be partly under them, and cut at the bottom) into the work area of its monitor.
 fn fit_maximized(hwnd: isize) {
+    // the game on the room's TV is sized to the whole monitor on purpose
+    if crate::system_modules::games::is_tv_game(hwnd) {
+        return;
+    }
     let window = Window::from(hwnd);
     let (Ok(outer), Ok(work)) = (window.outer_rect(), window.monitor().work_area()) else {
         return;

@@ -39,21 +39,34 @@ export interface WeatherData {
 }
 
 /** Charlotte, NC */
-export const WEATHER_PLACE = { name: "Charlotte", latitude: 35.2271, longitude: -80.8431 };
+export const WEATHER_PLACE = {
+  name: "Charlotte",
+  latitude: 35.2271,
+  longitude: -80.8431,
+};
 const REFRESH_MS = 15 * 60 * 1000;
 const RETRY_MS = 60 * 1000;
 
 let data = $state.raw<WeatherData | null>(null);
 let failed = $state(false);
 let started = false;
+/** the next refresh: only one is ever waiting (a manual refresh replaces it) */
+let nextLoad: ReturnType<typeof setTimeout> | undefined;
+
+function scheduleLoad(ms: number) {
+  clearTimeout(nextLoad);
+  nextLoad = setTimeout(load, ms);
+}
 
 function url(): string {
   const params = new URLSearchParams({
     latitude: String(WEATHER_PLACE.latitude),
     longitude: String(WEATHER_PLACE.longitude),
-    current: "temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m",
+    current:
+      "temperature_2m,apparent_temperature,weather_code,is_day,wind_speed_10m,relative_humidity_2m",
     hourly: "temperature_2m,weather_code,precipitation_probability,is_day",
-    daily: "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
+    daily:
+      "weather_code,temperature_2m_max,temperature_2m_min,precipitation_probability_max,sunrise,sunset",
     temperature_unit: "fahrenheit",
     wind_speed_unit: "mph",
     timezone: "America/New_York",
@@ -63,6 +76,7 @@ function url(): string {
 }
 
 async function load() {
+  clearTimeout(nextLoad);
   try {
     const response = await fetch(url());
     if (!response.ok) throw new Error(`weather: ${response.status}`);
@@ -71,8 +85,15 @@ async function load() {
     const h = json.hourly;
     const d = json.daily;
     // hourly times are local ("2026-11-25T17:00"): start from the current hour
-    const localNow = new Date(Date.now() - new Date().getTimezoneOffset() * 60000).toISOString().slice(0, 13);
-    const start = Math.max(0, (h.time as string[]).findIndex((t) => t.slice(0, 13) >= localNow));
+    const localNow = new Date(
+      Date.now() - new Date().getTimezoneOffset() * 60000,
+    )
+      .toISOString()
+      .slice(0, 13);
+    const start = Math.max(
+      0,
+      (h.time as string[]).findIndex((t) => t.slice(0, 13) >= localNow),
+    );
     data = {
       place: WEATHER_PLACE.name,
       now: {
@@ -102,16 +123,19 @@ async function load() {
       updatedAt: Date.now(),
     };
     failed = false;
-    setTimeout(load, REFRESH_MS);
+    scheduleLoad(REFRESH_MS);
   } catch (e) {
     console.error("Could not load the weather", e);
     failed = true;
-    setTimeout(load, RETRY_MS);
+    scheduleLoad(RETRY_MS);
   }
 }
 
 /** What a WMO weather code means, with an icon name (react-icons, Lucide set) and an emoji. */
-export function describeWeather(code: number, isDay = true): { label: string; icon: string; emoji: string } {
+export function describeWeather(
+  code: number,
+  isDay = true,
+): { label: string; icon: string; emoji: string } {
   if (code === 0) {
     return isDay
       ? { label: "Sunny", icon: "LuSun", emoji: "☀️" }
@@ -123,15 +147,22 @@ export function describeWeather(code: number, isDay = true): { label: string; ic
       : { label: "Partly cloudy", icon: "LuCloudMoon", emoji: "☁️" };
   }
   if (code === 3) return { label: "Cloudy", icon: "LuCloud", emoji: "☁️" };
-  if (code === 45 || code === 48) return { label: "Fog", icon: "LuCloudFog", emoji: "🌫️" };
-  if (code >= 51 && code <= 57) return { label: "Drizzle", icon: "LuCloudDrizzle", emoji: "🌦️" };
+  if (code === 45 || code === 48)
+    return { label: "Fog", icon: "LuCloudFog", emoji: "🌫️" };
+  if (code >= 51 && code <= 57)
+    return { label: "Drizzle", icon: "LuCloudDrizzle", emoji: "🌦️" };
   if ((code >= 61 && code <= 67) || (code >= 80 && code <= 82)) {
-    return { label: code >= 65 && code !== 80 ? "Heavy rain" : "Rain", icon: "LuCloudRain", emoji: "🌧️" };
+    return {
+      label: code >= 65 && code !== 80 ? "Heavy rain" : "Rain",
+      icon: "LuCloudRain",
+      emoji: "🌧️",
+    };
   }
   if ((code >= 71 && code <= 77) || code === 85 || code === 86) {
     return { label: "Snow", icon: "LuCloudSnow", emoji: "🌨️" };
   }
-  if (code >= 95) return { label: "Thunderstorms", icon: "LuCloudLightning", emoji: "⛈️" };
+  if (code >= 95)
+    return { label: "Thunderstorms", icon: "LuCloudLightning", emoji: "⛈️" };
   return { label: "Cloudy", icon: "LuCloud", emoji: "☁️" };
 }
 

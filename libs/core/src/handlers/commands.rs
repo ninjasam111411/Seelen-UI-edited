@@ -517,12 +517,8 @@ slu_commands_declaration! {
     GetGamepadState = get_gamepad_state() -> Option<GamepadState>,
     GetMediaFolderItems = get_media_folder_items() -> Vec<std::path::PathBuf>,
     GetFolderContent = get_folder_content(path: std::path::PathBuf) -> Vec<(std::path::PathBuf, bool)>,
-    // Playing a game on the room's TV: the game's window (found right after launch) is shown
-    // without its frame over the TV, and grows to full screen over time.
+    // Playing a game on the room's TV: the game's window is found right after launch
     GameTvFind = game_tv_find(launched_at_ms: f64) -> Option<isize>,
-    GameTvPlace =
-        @fallible()
-        game_tv_place(hwnd: isize, rect: Rect, room: isize, expected: Option<Rect>) -> bool,
     GameTvRelease = game_tv_release(hwnd: isize, room: isize),
     // the live picture way: the game stays at full size, the TV shows a live picture of it;
     // `rect` None means the picture has reached full screen and the game itself is shown

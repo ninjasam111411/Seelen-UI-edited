@@ -715,14 +715,30 @@ async function burn(entry: LibraryEntry) {
 }
 
 /** a file or folder dropped on the disc maker (from the file sorter or from Explorer) */
+/** paths dropped lately: the same drop can be reported twice (by the webview and by the app's
+ * own drop target) */
+const recentDrops = new Map<string, number>();
+/** dropped files are burned one after the other (burn ignores calls while one is going) */
+let burnQueue: Promise<void> = Promise.resolve();
+
 function burnPath(path: string) {
-  return burn({
-    id: path,
-    title: fileName(path).replace(/\.[a-z0-9]{1,5}$/i, "") || fileName(path),
-    iconPath: path,
-    iconUmid: null,
-    launch: { type: "file", path },
-  });
+  const now = Date.now();
+  const last = recentDrops.get(path);
+  recentDrops.set(path, now);
+  if (last !== undefined && now - last < 2000) return burnQueue;
+  burnQueue = burnQueue
+    .then(() =>
+      burn({
+        id: path,
+        title:
+          fileName(path).replace(/\.[a-z0-9]{1,5}$/i, "") || fileName(path),
+        iconPath: path,
+        iconUmid: null,
+        launch: { type: "file", path },
+      }),
+    )
+    .catch(console.error);
+  return burnQueue;
 }
 
 function moveDisc(id: string, shelf: "games" | "media") {

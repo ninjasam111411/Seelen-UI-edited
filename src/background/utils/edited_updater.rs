@@ -250,6 +250,7 @@ async fn check_and_download(current: &str) -> Result<Option<PathBuf>, String> {
         "New-UI-Setup-{}.exe",
         &published[..published.len().min(12)]
     ));
+    remove_old_installers(&path);
     // already downloaded on an earlier check (the update was put off)
     if std::fs::metadata(&path).is_ok_and(|m| m.len() >= 1_000_000) {
         return Ok(Some(path));
@@ -276,6 +277,20 @@ async fn check_and_download(current: &str) -> Result<Option<PathBuf>, String> {
     std::fs::create_dir_all(SEELEN_COMMON.app_temp_dir()).map_err(|e| e.to_string())?;
     std::fs::write(&path, &bytes).map_err(|e| e.to_string())?;
     Ok(Some(path))
+}
+
+/// Installers of earlier updates are tens of MB each: only the one about to be used is kept.
+fn remove_old_installers(keep: &std::path::Path) {
+    let Ok(entries) = std::fs::read_dir(SEELEN_COMMON.app_temp_dir()) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        let name = entry.file_name().to_string_lossy().to_string();
+        if path != keep && name.starts_with("New-UI-Setup-") && name.ends_with(".exe") {
+            let _ = std::fs::remove_file(&path);
+        }
+    }
 }
 
 /// Closes Seelen UI and installs the update with a small hidden helper (not elevated):
