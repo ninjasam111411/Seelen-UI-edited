@@ -117,6 +117,7 @@ impl WidgetWebview {
 
         // Widgets handle their own show/hide animations, avoid the ones from the system.
         imp::disable_system_transitions(&window).log_error();
+        imp::reload_on_crash(&window).log_error();
         Ok(Self(window))
     }
 

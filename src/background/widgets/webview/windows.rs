@@ -105,6 +105,58 @@ pub fn lock_rasterization_scale_to_one(webview: &tauri::WebviewWindow) -> Result
     Ok(())
 }
 
+/// Reloads the widget when a part of its web view crashes. When the graphics part (shared by
+/// all widgets) dies, for example while a game or the graphics driver crashes, see-through
+/// widgets kept drawing their empty areas black (a black band at the top of the screen where
+/// the dock is) until New UI was restarted.
+pub fn reload_on_crash(webview: &tauri::WebviewWindow) -> Result<()> {
+    use webview2_com::{
+        Microsoft::Web::WebView2::Win32::{
+            COREWEBVIEW2_PROCESS_FAILED_KIND, COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED,
+            COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE,
+        },
+        ProcessFailedEventHandler,
+    };
+
+    let label = webview.label().to_string();
+    webview.with_webview(move |platform_webview| {
+        let controller = platform_webview.controller();
+        let core = match unsafe { controller.CoreWebView2() } {
+            Ok(core) => core,
+            Err(err) => {
+                log::warn!("Can't watch the webview of {label} for crashes: {err}");
+                return;
+            }
+        };
+        let name = label.clone();
+        let handler = ProcessFailedEventHandler::create(Box::new(move |sender, args| {
+            let Some(args) = args else {
+                return Ok(());
+            };
+            let mut kind = COREWEBVIEW2_PROCESS_FAILED_KIND::default();
+            unsafe { args.ProcessFailedKind(&mut kind)? };
+            let reload = kind == COREWEBVIEW2_PROCESS_FAILED_KIND_GPU_PROCESS_EXITED
+                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_EXITED
+                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_RENDER_PROCESS_UNRESPONSIVE
+                || kind == COREWEBVIEW2_PROCESS_FAILED_KIND_FRAME_RENDER_PROCESS_EXITED;
+            log::warn!("A part of the webview of {name} crashed ({kind:?}), reload: {reload}");
+            if reload {
+                if let Some(sender) = sender {
+                    unsafe { sender.Reload()? };
+                }
+            }
+            Ok(())
+        }));
+        let mut token = 0i64;
+        if let Err(err) = unsafe { core.add_ProcessFailed(&handler, &mut token) } {
+            log::warn!("Can't watch the webview of {label} for crashes: {err}");
+        }
+    })?;
+    Ok(())
+}
+
 /// Forces the WebView2 renderer to react as if the OS was under memory pressure,
 /// via the same CDP call DevTools issues internally. Unlike `window.gc()`, this
 /// actually makes V8/Blink release freed pages back to the OS, because real pressure
